@@ -899,7 +899,8 @@ class NovelCreationController extends BaseUserController
         }
         
         $this->render('novel_tools/characters/manager', [
-            'title' => '角色管理 - 星夜阁',
+            'title' => '通用功能 - 角色库',
+            'currentPage' => 'general_features', // 使用通用功能菜单，而不是小说创作菜单
             'novels' => $novels,
             'novel_id' => $novelId,
             'characters' => $characters,

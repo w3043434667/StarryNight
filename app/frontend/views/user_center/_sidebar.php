@@ -121,66 +121,13 @@ use app\config\FrontendConfig;
     <div class="sidebar-menu-wrapper">
         <div class="sidebar-menu-card">
             <nav>
-            <!-- 创作入口（所有页面都显示） -->
-            <div class="menu-section">
-                <div class="menu-section-title">创作</div>
-                <?php if ($currentPage === 'novel' || $currentPage === 'novel_creation'): ?>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL) ?>" class="menu-item <?= ($currentPage === 'novel') ? 'active' : '' ?>">
-                    <?= icon('book', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">我的小说<?= $isFestive ? ' 🏮' : '' ?></span>
-                </a>
-                <?php endif; ?>
-                <?php if ($currentPage === 'ai_music'): ?>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_MUSIC_PROJECT_LIST) ?>" class="menu-item active">
-                    <?= icon('music', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">我的音乐项目</span>
-                </a>
-                <?php endif; ?>
-                <?php if ($currentPage === 'anime_production'): ?>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_ANIME_PROJECT_LIST) ?>" class="menu-item active">
-                    <?= icon('video', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">我的动漫项目</span>
-                </a>
-                <?php endif; ?>
-                <?php if ($currentPage === 'general_features'): ?>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_GENERAL_FEATURES) ?>" class="menu-item active">
-                    <?= icon('settings', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">通用功能</span>
-                </a>
-                <?php endif; ?>
-                <?php if ($currentPage === 'community'): ?>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_COMMUNITY) ?>" class="menu-item active">
-                    <?= icon('users', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">社区</span>
-                </a>
-                <?php endif; ?>
-                <?php if (!in_array($currentPage, ['novel', 'novel_creation', 'ai_music', 'anime_production', 'general_features', 'community'])): ?>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL) ?>" class="menu-item <?= ($currentPage === 'novel' || $currentPage === 'novel_creation') ? 'active' : '' ?>">
-                    <?= icon('book', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">我的小说<?= $isFestive ? ' 🏮' : '' ?></span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_MUSIC_PROJECT_LIST) ?>" class="menu-item <?= ($currentPage === 'ai_music') ? 'active' : '' ?>">
-                    <?= icon('music', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">我的音乐项目</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_ANIME_PROJECT_LIST) ?>" class="menu-item <?= ($currentPage === 'anime_production') ? 'active' : '' ?>">
-                    <?= icon('video', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">我的动漫项目</span>
-                </a>
-                <?php endif; ?>
-            </div>
-
-            <?php if ($currentPage === 'novel_creation'): ?>
-            <!-- 小说创作中心专用菜单 -->
+            <?php if (in_array($currentPage, ['novel', 'novel_creation'], true)): ?>
+            <!-- 小说相关页面（小说列表 / 小说创作中心）专用菜单 -->
             <div class="menu-section">
                 <div class="menu-section-title">策划 & 设定</div>
                 <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/outline_generator" class="menu-item">
                     <?= icon('list', ['width' => '20', 'height' => '20']) ?>
                     <span class="nav-text">生成大纲</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/character_manager" class="menu-item">
-                    <?= icon('users', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">角色管理</span>
                 </a>
                 <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_KNOWLEDGE) ?>" class="menu-item">
                     <?= icon('database', ['width' => '20', 'height' => '20']) ?>
@@ -395,82 +342,43 @@ use app\config\FrontendConfig;
             </div>
             <?php endif; ?>
 
-            <?php if (!in_array($currentPage, ['novel_creation', 'ai_music', 'anime_production'])): ?>
-            <!-- 其他页面的通用菜单 -->
+
+            <?php if ($currentPage === 'general_features'): ?>
+            <!-- 通用功能专用菜单 -->
             <div class="menu-section">
-                <div class="menu-section-title">小说助手</div>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/editor" class="menu-item">
-                    <?= icon('edit-3', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">智能编辑器</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/outline_generator" class="menu-item">
-                    <?= icon('list', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">大纲生成</span>
-                </a>
+                <div class="menu-section-title">账户与配置</div>
                 <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/character_manager" class="menu-item">
-                    <?= icon('users', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">角色管理</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/chapter_analysis" class="menu-item">
-                    <?= icon('bar-chart-2', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">章节分析</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_PROMPTS) ?>" class="menu-item <?= ($currentPage === 'prompts') ? 'active' : '' ?>">
-                    <?= icon('code', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">提示词工程</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_KNOWLEDGE) ?>" class="menu-item <?= ($currentPage === 'knowledge') ? 'active' : '' ?>">
-                    <?= icon('database', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">知识库</span>
+                    <?= icon('settings', ['width' => '20', 'height' => '20']) ?>
+                    <span class="nav-text">角色库</span>
                 </a>
             </div>
 
             <div class="menu-section">
-                <div class="menu-section-title">工具箱</div>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_TEMPLATES) ?>" class="menu-item <?= ($currentPage === 'templates') ? 'active' : '' ?>">
+                <div class="menu-section-title">通用 AI 辅助系统</div>
+                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_KNOWLEDGE) ?>" class="menu-item">
+                    <?= icon('database', ['width' => '20', 'height' => '20']) ?>
+                    <span class="nav-text">通用知识库</span>
+                </a>
+                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_PROMPTS) ?>" class="menu-item">
+                    <?= icon('code', ['width' => '20', 'height' => '20']) ?>
+                    <span class="nav-text">提示词工程</span>
+                </a>
+                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_TEMPLATES) ?>" class="menu-item">
                     <?= icon('file-text', ['width' => '20', 'height' => '20']) ?>
                     <span class="nav-text">模板库</span>
                 </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_AGENTS) ?>" class="menu-item <?= ($currentPage === 'agents') ? 'active' : '' ?>">
+                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_AGENTS) ?>" class="menu-item">
                     <?= icon('cpu', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">智能体</span>
+                    <span class="nav-text">通用智能体</span>
                 </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_SHARE) ?>" class="menu-item <?= ($currentPage === 'share') ? 'active' : '' ?>">
+                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_SHARE) ?>" class="menu-item">
                     <?= icon('share-2', ['width' => '20', 'height' => '20']) ?>
                     <span class="nav-text">资源分享</span>
                 </a>
             </div>
 
             <div class="menu-section">
-                <div class="menu-section-title">灵感与设定</div>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/opening_generator" class="menu-item">
-                    <?= icon('star', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">黄金开篇</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/title_generator" class="menu-item">
-                    <?= icon('type', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">书名生成</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/description_generator" class="menu-item">
-                    <?= icon('file-text', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">简介生成</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/name_generator" class="menu-item">
-                    <?= icon('tag', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">名字生成</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/character_generator" class="menu-item">
-                    <?= icon('user-plus', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">人设生成</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/cheat_generator" class="menu-item">
-                    <?= icon('zap', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">金手指生成</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_COVER_GENERATOR) ?>" class="menu-item">
-                    <?= icon('image', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">封面描述</span>
-                </a>
+                <div class="menu-section-title">通用创作工具集</div>
                 <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/worldview_generator" class="menu-item">
                     <?= icon('globe', ['width' => '20', 'height' => '20']) ?>
                     <span class="nav-text">世界观生成</span>
@@ -478,41 +386,6 @@ use app\config\FrontendConfig;
                 <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/brainstorm_generator" class="menu-item">
                     <?= icon('lightbulb', ['width' => '20', 'height' => '20']) ?>
                     <span class="nav-text">脑洞生成</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/short_story" class="menu-item">
-                    <?= icon('book-open', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">短篇创作</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_SHORT_DRAMA) ?>" class="menu-item">
-                    <?= icon('film', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">短剧剧本</span>
-                </a>
-            </div>
-
-            <div class="menu-section">
-                <div class="menu-section-title">进阶创作</div>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_NOVEL_CREATION) ?>/book_analysis" class="menu-item">
-                    <?= icon('book-open', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">拆书仿写</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_RANKING) ?>" class="menu-item <?= ($currentPage === 'ranking') ? 'active' : '' ?>">
-                    <?= icon('trending-up', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">排行榜</span>
-                </a>
-            </div>
-            <?php endif; ?>
-
-            <?php if ($currentPage === 'general_features'): ?>
-            <!-- 通用功能专用菜单 -->
-            <div class="menu-section">
-                <div class="menu-section-title">账户与配置</div>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_STORAGE) ?>" class="menu-item">
-                    <?= icon('hard-drive', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">云存储空间</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_USER_STARRY_NIGHT_CONFIG) ?>" class="menu-item">
-                    <?= icon('sliders', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">引擎配置</span>
                 </a>
             </div>
             <?php endif; ?>
@@ -532,17 +405,27 @@ use app\config\FrontendConfig;
             </div>
             <?php endif; ?>
 
-            <?php if (!in_array($currentPage, ['general_features', 'community'])): ?>
+            <?php
+            // 默认通用功能 & 社区菜单：仅在“非专用页面”时展示
+            // 说明：
+            // - 专用页面（只展示自身功能）：novel_creation / ai_music / anime_production / general_features / community
+            // - 其余用户中心页面：展示通用功能 + 社区功能菜单
+            $isSpecialPage = in_array($currentPage, [
+                'novel',            // 小说列表 / 我的小说 页面
+                'novel_creation',   // 小说创作中心
+                'ai_music',
+                'anime_production',
+                'general_features', // 通用功能中心
+                'community',
+            ], true);
+            ?>
+            <?php if (!$isSpecialPage): ?>
             <!-- 通用功能菜单（所有页面都显示，除了通用功能和社区页面） -->
             <div class="menu-section">
                 <div class="menu-section-title">账户与配置</div>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_STORAGE) ?>" class="menu-item <?= ($currentPage === 'storage') ? 'active' : '' ?>">
-                    <?= icon('hard-drive', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">云存储空间</span>
-                </a>
-                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_USER_STARRY_NIGHT_CONFIG) ?>" class="menu-item <?= ($currentPage === 'starry_night_config') ? 'active' : '' ?>">
-                    <?= icon('sliders', ['width' => '20', 'height' => '20']) ?>
-                    <span class="nav-text">引擎配置</span>
+                <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_GENERAL_FEATURES) ?>" class="menu-item <?= ($currentPage === 'general_features') ? 'active' : '' ?>">
+                    <?= icon('settings', ['width' => '20', 'height' => '20']) ?>
+                    <span class="nav-text">通用功能</span>
                 </a>
             </div>
 

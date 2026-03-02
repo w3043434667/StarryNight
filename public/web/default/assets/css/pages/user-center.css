@@ -23,14 +23,31 @@
     width: calc(100% + var(--sidebar-width, 260px)) !important;
 }
 
-.page-user-center.uc-hide-menu .main-content.expanded .region-content {
-    margin-left: calc(-1 * var(--sidebar-collapsed-width, 84px)) !important;
-    width: calc(100% + var(--sidebar-collapsed-width, 84px)) !important;
+/* ========= 响应式下“LOGO 自适应折叠”时，内容区域跟随缩放 ========= */
+
+/* 1）宽度 <= 1400px 时，主题把侧栏宽度改成 `var(--sidebar-width) - 20px`，
+ *    这里同步用同样的宽度做补偿，避免右侧内容仍然按照 260px 去撑宽导致略微溢出。
+ */
+@media (max-width: 1400px) {
+    .page-user-center.uc-hide-menu .main-content .region-content {
+        margin-left: calc(-1 * (var(--sidebar-width, 260px) - 20px)) !important;
+        width: calc(100% + (var(--sidebar-width, 260px) - 20px)) !important;
+    }
+}
+
+/* 2）宽度 <= 1200px 时，主题把侧栏宽度直接改成 `var(--sidebar-collapsed-width)`，
+ *    也就是“LOGO 折叠态”的视觉宽度；这里用折叠宽度补偿，防止出现大约 260px 的超宽区域。
+ */
+@media (max-width: 1200px) {
+    .page-user-center.uc-hide-menu .main-content .region-content {
+        margin-left: calc(-1 * var(--sidebar-collapsed-width, 84px)) !important;
+        width: calc(100% + var(--sidebar-collapsed-width, 84px)) !important;
+    }
 }
 
 @media (max-width: 768px) {
     .page-user-center.uc-hide-menu .main-content .region-content,
-    .page-user-center.uc-hide-menu .main-content.expanded .region-content {
+    .page-user-center.uc-hide-menu .sidebar.collapsed ~ .main-content .region-content {
         margin-left: 0 !important;
         width: 100% !important;
     }

@@ -184,7 +184,7 @@
 }
 
 .main-content.expanded {
-    margin-left: var(--sidebar-collapsed);
+    margin-left: var(--sidebar-collapsed-width);
 }
 
 /* ===== 内容包装器 ===== */
@@ -738,7 +738,7 @@
 /* ===== 响应式设计 ===== */
 @media (max-width: 1200px) {
     .main-content {
-        margin-left: var(--sidebar-collapsed);
+        margin-left: var(--sidebar-collapsed-width);
     }
     
     .header-nav {

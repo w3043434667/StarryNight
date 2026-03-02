@@ -485,7 +485,7 @@
 /* ===== 响应式设计 ===== */
 @media (max-width: 1200px) {
     .sidebar {
-        width: var(--sidebar-collapsed);
+        width: var(--sidebar-collapsed-width);
     }
     
     .sidebar-brand-name,

@@ -119,8 +119,23 @@ a:hover {
     z-index: 1000;
     overflow-x: hidden;
     box-shadow: none;
-    padding: 12px;
+    padding: 0 12px 12px; /* 去掉顶部内边距，让 LOGO 胶囊顶部与 .top-bar 对齐 */
     gap: 12px;
+}
+
+/* 用户中心侧栏结构：.sidebar > .region-logo + .region-sidebar
+ * 让菜单区域占满剩余高度，滚动只发生在 .sidebar-menu-card 内部，LOGO 不随页面滚动。
+ */
+.sidebar .region-sidebar {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.sidebar .sidebar-user {
+    flex-shrink: 0;
 }
 
 .sidebar-menu-wrapper {
@@ -180,6 +195,10 @@ a:hover {
 }
 
 /* 品牌区域 - 横向胶囊液态玻璃（统一） */
+.region-logo {
+    margin-bottom: 12px;
+}
+
 .sidebar-brand {
     display: flex;
     align-items: center;
@@ -679,12 +698,19 @@ a:hover {
     margin-left: var(--sidebar-collapsed-width);
 }
 
+/* 兜底联动：只要侧边栏折叠，主内容区必须跟着缩进。
+ * 避免某些页面未同步 `.main-content.expanded` 时出现内容溢出/宽度不缩小的问题。
+ */
+.sidebar.collapsed ~ .main-content {
+    margin-left: var(--sidebar-collapsed-width);
+}
+
 /* 顶部栏 - 液态玻璃效果 */
 .top-bar {
     position: sticky;
-    top: 14px;
-    margin: 0 20px;
-    width: calc(100% - 40px);
+    top: 0;
+    margin: 0 12px 0 12px; /* 与 .sidebar 左侧 padding(12px) 对齐 */
+    width: calc(100% - 24px);
     height: var(--topbar-height);
     min-height: 56px;
     background: linear-gradient(135deg, var(--glass-bg-start), var(--glass-bg-end));
@@ -1825,12 +1851,10 @@ a:hover {
         overflow: hidden;
     }
     
-    .main-content {
-        margin-left: var(--sidebar-collapsed-width);
-    }
-    
+    .main-content,
     .main-content.expanded {
         margin-left: var(--sidebar-collapsed-width);
+        width: calc(100% - var(--sidebar-collapsed-width));
     }
 }
 
