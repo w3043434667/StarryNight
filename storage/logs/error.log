@@ -86,3 +86,45 @@
 [2026-02-28 21:41:10] [error] Uncaught exception: app\models\UserFeedback::getByUserId(): Argument #5 ($status) must be of type ?int, string given, called in G:\wwwroot\198.18.0.1\app\frontend\controller\FeedbackController.php on line 30 in G:\wwwroot\198.18.0.1\app\models\UserFeedback.php:77
 [2026-02-28 21:49:39] [error] Uncaught exception: Call to undefined method app\models\UserFeedback::getList() in G:\wwwroot\198.18.0.1\app\admin\controller\NoticeAnnouncementController.php:139
 [2026-02-28 21:49:42] [error] Uncaught exception: Call to undefined method app\models\Announcement::getAll() in G:\wwwroot\198.18.0.1\app\admin\controller\NoticeAnnouncementController.php:200
+[2026-03-01 23:19:05] [error] Warning: Array to string conversion in G:\wwwroot\198.18.0.1\public\plugins\verification\basic\simple\Plugin.php:132
+[2026-03-01 23:40:12] [error] Warning: Array to string conversion in G:\wwwroot\198.18.0.1\public\plugins\verification\basic\simple\Plugin.php:132
+[2026-03-01 23:42:29] [error] Warning: Array to string conversion in G:\wwwroot\198.18.0.1\public\plugins\verification\basic\simple\Plugin.php:132
+[2026-03-02 00:07:46] [error] Warning: Array to string conversion in G:\wwwroot\198.18.0.1\public\plugins\verification\basic\simple\Plugin.php:132
+[2026-03-02 00:17:08] [error] Uncaught exception: Call to undefined method app\models\RechargePackage::getHotPackages() in G:\wwwroot\198.18.0.1\app\frontend\controller\MembershipController.php:228
+[2026-03-02 19:17:03] [error] Warning: Array to string conversion in G:\wwwroot\198.18.0.1\public\plugins\verification\basic\simple\Plugin.php:132
+[2026-03-02 19:18:03] [error] Uncaught exception: Call to undefined method app\models\RechargePackage::getHotPackages() in G:\wwwroot\198.18.0.1\app\frontend\controller\MembershipController.php:228
+[2026-03-02 19:37:00] [error] Uncaught exception: Call to undefined method app\models\RechargePackage::getHotPackages() in G:\wwwroot\198.18.0.1\app\frontend\controller\MembershipController.php:228
+[2026-03-03 00:58:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 00:58:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 00:58:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:243
+[2026-03-03 00:58:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:244
+[2026-03-03 00:58:53] [error] Warning: require(G:\wwwroot\198.18.0.1\app\frontend\controller/../views/novel/create.php): Failed to open stream: No such file or directory in G:\wwwroot\198.18.0.1\app\frontend\controller\NovelController.php:29
+[2026-03-03 00:58:53] [error] Uncaught exception: Failed opening required 'G:\wwwroot\198.18.0.1\app\frontend\controller/../views/novel/create.php' (include_path='.;C:\php\pear') in G:\wwwroot\198.18.0.1\app\frontend\controller\NovelController.php:29
+[2026-03-03 01:49:18] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 01:49:18] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 01:49:18] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:269
+[2026-03-03 01:49:18] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:270
+[2026-03-03 01:50:15] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 01:50:15] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 01:50:15] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:269
+[2026-03-03 01:50:15] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:270
+[2026-03-03 01:51:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 01:51:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 01:51:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:269
+[2026-03-03 01:51:50] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:270
+[2026-03-03 01:54:08] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 01:54:08] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 01:54:08] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:269
+[2026-03-03 01:54:08] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:270
+[2026-03-03 01:55:22] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 01:55:22] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 01:55:22] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:269
+[2026-03-03 01:55:22] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:270
+[2026-03-03 01:56:28] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 01:56:28] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 01:56:28] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:269
+[2026-03-03 01:56:28] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:270
+[2026-03-03 02:02:21] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:60
+[2026-03-03 02:02:21] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_sidebar.php:61
+[2026-03-03 02:02:21] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:269
+[2026-03-03 02:02:21] [error] Warning: Undefined variable $dropdownMembership in G:\wwwroot\198.18.0.1\app\frontend\views\user_center\_topbar.php:270

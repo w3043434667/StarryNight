@@ -75,10 +75,10 @@
                 }
 
                 // 按优先级分档到 high/medium/low，供前端决定颜色
-                if ($p >= 80) {
+                if ($p >= FrontendConfig::NOTICE_PRIORITY_HIGH) {
                     $level = 'high';
                     $weight = 3;
-                } elseif ($p >= 40) {
+                } elseif ($p >= FrontendConfig::NOTICE_PRIORITY_MEDIUM) {
                     $level = 'medium';
                     $weight = 2;
                 } else {
@@ -120,8 +120,8 @@
         }
     }
     
-    // 获取教程URL配置
-    $tutorialUrl = '/tutorial'; // 默认值
+    // 获取教程URL配置（默认使用配置常量中的教程路由）
+    $tutorialUrl = FrontendConfig::ROUTE_TUTORIAL;
     try {
         $configTutorialUrl = Setting::get('tutorial_url');
         if (!empty($configTutorialUrl)) {
@@ -141,788 +141,39 @@
     <link rel="stylesheet" href="<?= htmlspecialchars(FrontendConfig::getThemeCssUrl('pages/user-center.css', $activeThemeId, $themeVersion)) ?>">
     <!-- 创作中心页面样式（小说/动漫/音乐） -->
     <link rel="stylesheet" href="<?= htmlspecialchars(FrontendConfig::getThemeCssUrl('pages/creation-center.css', $activeThemeId, $themeVersion)) ?>">
+    <?php 
+    // 需要隐藏菜单栏的页面：个人中心、社区、用户中心
+    // 这里只控制菜单区域是否渲染 + 内容区域铺满，不改 LOGO 区域和顶部导航栏自身结构
+    $shouldHideMenu = FrontendConfig::shouldHideUserCenterMenu($currentPage);
+    ?>
     <?php if ($currentPage === 'novel_creation'): ?>
     <link rel="stylesheet" href="<?= htmlspecialchars(FrontendConfig::getThemeCssUrl('pages/novel-creation.css', $activeThemeId, $themeVersion)) ?>">
     <script src="<?= htmlspecialchars(FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_JS . '/modules/novel-creation.js', $themeVersion)) ?>"></script>
     <?php endif; ?>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="<?= htmlspecialchars(FrontendConfig::CHART_JS_CDN_URL) ?>" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <!-- 通知弹窗 JS -->
     <script src="<?= htmlspecialchars(FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_JS . '/modules/notice-modal.js', $themeVersion)) ?>"></script>
 </head>
-<body class="page-user-center">
+<body class="page-user-center<?= FrontendConfig::shouldHideUserCenterMenu($currentPage) ? ' uc-hide-menu' : '' ?>">
     <div class="sidebar-overlay" id="sidebarOverlay"></div>
     
-    <aside class="sidebar" id="sidebar">
-        <a class="sidebar-brand" href="/user_center">
-            <img src="<?= htmlspecialchars($siteLogo) ?>" alt="<?= htmlspecialchars($siteName) ?>" class="sidebar-logo-img">
-            <span class="sidebar-brand-name"><?= htmlspecialchars($siteName) ?></span>
-            <?php if ($isFestive): ?>
-                <span class="badge badge-festive">🏮 新春</span>
-            <?php endif; ?>
-        </a>
-        
-        <div class="sidebar-user uc-sidebar-user" id="sidebarUserDropdown" style="display: none;">
-            <div class="sidebar-user-left" id="sidebarUserTrigger" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false">
-                <div class="sidebar-user-avatar">
-                    <?php if (!empty($user['avatar'])): ?>
-                        <img src="<?= htmlspecialchars($user['avatar']) ?>" alt="头像">
-                    <?php else: ?>
-                        <span class="avatar-placeholder"><?= mb_substr(htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用'), 0, 1) ?></span>
-                    <?php endif; ?>
-                </div>
-                <div class="sidebar-user-meta">
-                    <div class="sidebar-user-name"><?= htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用户') ?></div>
-                    <div class="sidebar-user-status"><?= $isFestive ? '🏮 灵感如泉' : '在线' ?></div>
-                </div>
-            </div>
-            <div class="uc-avatar-dropdown" id="sidebarUserDropdownPanel" aria-hidden="true">
-                <div class="dropdown-header">
-                    <div class="dropdown-avatar">
-                        <?php if (!empty($user['avatar'])): ?>
-                            <img src="<?= htmlspecialchars($user['avatar']) ?>" alt="">
-                        <?php else: ?>
-                            <span><?= mb_substr(htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用'), 0, 1) ?></span>
-                        <?php endif; ?>
-                    </div>
-                    <div class="dropdown-user-info">
-                        <div class="dropdown-name"><?= htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用户') ?></div>
-                        <div class="dropdown-username">@<?= htmlspecialchars($user['username'] ?? $user['id'] ?? '') ?></div>
-                    </div>
-                </div>
-                <div class="dropdown-section">
-                    <div class="dropdown-row">
-                        <span class="dropdown-label"><?= htmlspecialchars($dropdownMembership['level_name'] ?? '普通用户') ?></span>
-                        <span class="dropdown-value"><?= ($user['status'] ?? '') === 'active' ? '正常' : htmlspecialchars($user['status'] ?? '正常') ?></span>
-                    </div>
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">包月会员：</span>
-                        <span class="dropdown-value"><?= $dropdownMembership ? '已开通' : '未开通' ?></span>
-                        <?php if (!$dropdownMembership): ?>
-                            <a href="/membership" class="dropdown-link">开通</a>
-                        <?php endif; ?>
-                    </div>
-                    <?php 
-                    $dailyLimit = (int)($dropdownLimits['daily_word_limit'] ?? 10000);
-                    $todayUsed = $dropdownTodayConsumed ?? 0;
-                    $tokenBalance = (int)($dropdownTokenBalance['balance'] ?? $user['token_balance'] ?? 0);
-                    ?>
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">今日额度：</span>
-                        <span class="dropdown-value"><?= number_format($todayUsed) ?> / <?= number_format($dailyLimit) ?></span>
-                    </div>
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">总额度：</span>
-                        <span class="dropdown-value"><?= number_format($tokenBalance) ?></span>
-                        <a href="/membership/token-records" class="dropdown-link">详情→</a>
-                    </div>
-                </div>
-                <div class="dropdown-section">
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">邮箱：</span>
-                        <span class="dropdown-value"><?= htmlspecialchars($user['email'] ?? '未绑定') ?></span>
-                        <a href="/user_center/profile#email" class="dropdown-link">换绑</a>
-                    </div>
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">手机：</span>
-                        <span class="dropdown-value"><?= !empty($user['phone']) ? preg_replace('/(\d{3})\d{4}(\d{4})/', '$1****$2', $user['phone']) : '未绑定' ?></span>
-                    </div>
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">微信：</span>
-                        <span class="dropdown-value"><?= !empty($user['wechat_openid'] ?? null) ? '已绑定' : '绑定微信' ?></span>
-                    </div>
-                </div>
-                <div class="dropdown-section">
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">用户ID</span>
-                        <span class="dropdown-value"><?= (int)($user['id'] ?? 0) ?></span>
-                    </div>
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">邀请码</span>
-                        <span class="dropdown-value"><?= htmlspecialchars(strtoupper(substr(md5('uc_' . ($user['id'] ?? 0)), 0, 8))) ?></span>
-                    </div>
-                    <div class="dropdown-row">
-                        <span class="dropdown-label">注册时间</span>
-                        <span class="dropdown-value"><?= !empty($user['created_at']) ? date('Y/n/j', strtotime($user['created_at'])) : '-' ?></span>
-                    </div>
-                </div>
-                <div class="dropdown-actions dropdown-actions-bottom">
-                    <a href="/user_center/profile" class="dropdown-item">个人中心</a>
-                    <a href="/membership" class="dropdown-item">会员与套餐</a>
-                    <a href="/logout" class="dropdown-item dropdown-item-danger">退出登录</a>
-                </div>
-            </div>
-            <a class="sidebar-logout" href="/logout" title="退出登录">
-                <?= icon('logout', ['width' => '18', 'height' => '18']) ?>
-            </a>
-        </div>
+    <?php 
+    // 需要隐藏菜单栏的页面：个人中心、社区、用户中心
+    $shouldHideMenu = FrontendConfig::shouldHideUserCenterMenu($currentPage);
+    ?>
 
-        <div class="sidebar-menu-wrapper">
-            <div class="sidebar-menu-card">
-                <nav>
-                <!-- 创作入口（所有页面都显示） -->
-                <div class="menu-section">
-                    <div class="menu-section-title">创作</div>
-                    <?php if ($currentPage === 'novel' || $currentPage === 'novel_creation'): ?>
-                    <a href="/novel" class="menu-item <?= ($currentPage === 'novel') ? 'active' : '' ?>">
-                        <?= icon('book', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">我的小说<?= $isFestive ? ' 🏮' : '' ?></span>
-                    </a>
-                    <?php endif; ?>
-                    <?php if ($currentPage === 'ai_music'): ?>
-                    <a href="/music/project/list" class="menu-item active">
-                        <?= icon('music', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">我的音乐项目</span>
-                    </a>
-                    <?php endif; ?>
-                    <?php if ($currentPage === 'anime_production'): ?>
-                    <a href="/anime/project/list" class="menu-item active">
-                        <?= icon('video', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">我的动漫项目</span>
-                    </a>
-                    <?php endif; ?>
-                    <?php if ($currentPage === 'general_features'): ?>
-                    <a href="/general_features" class="menu-item active">
-                        <?= icon('settings', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">通用功能</span>
-                    </a>
-                    <?php endif; ?>
-                    <?php if ($currentPage === 'community'): ?>
-                    <a href="/community" class="menu-item active">
-                        <?= icon('users', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">社区</span>
-                    </a>
-                    <?php endif; ?>
-                    <?php if (!in_array($currentPage, ['novel', 'novel_creation', 'ai_music', 'anime_production', 'general_features', 'community'])): ?>
-                    <a href="/novel" class="menu-item <?= ($currentPage === 'novel' || $currentPage === 'novel_creation') ? 'active' : '' ?>">
-                        <?= icon('book', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">我的小说<?= $isFestive ? ' 🏮' : '' ?></span>
-                    </a>
-                    <a href="/music/project/list" class="menu-item <?= ($currentPage === 'ai_music') ? 'active' : '' ?>">
-                        <?= icon('music', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">我的音乐项目</span>
-                    </a>
-                    <a href="/anime/project/list" class="menu-item <?= ($currentPage === 'anime_production') ? 'active' : '' ?>">
-                        <?= icon('video', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">我的动漫项目</span>
-                    </a>
-                    <?php endif; ?>
-                </div>
-
-                <?php if ($currentPage === 'novel_creation'): ?>
-                <!-- 小说创作中心专用菜单 -->
-                <div class="menu-section">
-                    <div class="menu-section-title">策划 & 设定</div>
-                    <a href="/novel_creation/outline_generator" class="menu-item">
-                        <?= icon('list', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">生成大纲</span>
-                    </a>
-                    <a href="/novel_creation/character_manager" class="menu-item">
-                        <?= icon('users', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">角色管理</span>
-                    </a>
-                    <a href="/knowledge" class="menu-item">
-                        <?= icon('database', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">世界观 / 设定库</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">写作助手</div>
-                    <a href="/novel_creation/editor" class="menu-item">
-                        <?= icon('edit-3', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">智能续写</span>
-                    </a>
-                    <a href="/novel_creation/editor" class="menu-item">
-                        <?= icon('refresh-cw', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">改写 / 扩写 / 润色</span>
-                    </a>
-                    <a href="/novel_creation/chapter_analysis" class="menu-item">
-                        <?= icon('bar-chart-2', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">章节分析</span>
-                    </a>
-                    <a href="/novel_creation/book_analysis" class="menu-item">
-                        <?= icon('book-open', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">拆书仿写</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">灵感小工具</div>
-                    <a href="/novel_creation/opening_generator" class="menu-item">
-                        <?= icon('star', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">黄金开篇生成</span>
-                    </a>
-                    <a href="/novel_creation/title_generator" class="menu-item">
-                        <?= icon('type', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">书名生成</span>
-                    </a>
-                    <a href="/novel_creation/description_generator" class="menu-item">
-                        <?= icon('file-text', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">简介生成</span>
-                    </a>
-                    <a href="/novel_creation/cheat_generator" class="menu-item">
-                        <?= icon('zap', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">金手指设定</span>
-                    </a>
-                    <a href="/novel_creation/name_generator" class="menu-item">
-                        <?= icon('tag', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">名字生成</span>
-                    </a>
-                    <a href="/novel_creation/short_story" class="menu-item">
-                        <?= icon('book-open', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">短篇创作</span>
-                    </a>
-                    <a href="/novel_creation/short_drama" class="menu-item">
-                        <?= icon('film', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">短剧剧本</span>
-                    </a>
-                </div>
-                <?php endif; ?>
-
-                <?php if ($currentPage === 'ai_music'): ?>
-                <!-- 音乐创作中心专用菜单 -->
-                <div class="menu-section">
-                    <div class="menu-section-title">灵感 & 歌词</div>
-                    <a href="/music/project/lyrics_generator" class="menu-item">
-                        <?= icon('file-text', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">歌词生成</span>
-                    </a>
-                    <a href="/music/project/lyrics_upload" class="menu-item">
-                        <?= icon('upload', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">歌词上传 & 情感分析</span>
-                    </a>
-                    <a href="/music/project/inspiration" class="menu-item">
-                        <?= icon('lightbulb', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">主题 / 情绪灵感板</span>
-                    </a>
-                    <a href="/music/project/sheet_upload" class="menu-item">
-                        <?= icon('music', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">曲谱上传识别</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">旋律 & 编曲</div>
-                    <a href="/music/project/melody_generator" class="menu-item">
-                        <?= icon('music', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">旋律生成</span>
-                    </a>
-                    <a href="/music/project/humming_recognition" class="menu-item">
-                        <?= icon('mic', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">哼唱识别成旋律</span>
-                    </a>
-                    <a href="/music/project/auto_arrangement" class="menu-item">
-                        <?= icon('layers', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">自动编曲</span>
-                    </a>
-                    <a href="/music/project/chord_suggestion" class="menu-item">
-                        <?= icon('sliders', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">和弦进行优化</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">音轨 & 人声</div>
-                    <a href="/music/project/multi_track" class="menu-item">
-                        <?= icon('sliders', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">多轨编辑器</span>
-                    </a>
-                    <a href="/music/project/vocal_synthesis" class="menu-item">
-                        <?= icon('mic', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">AI 歌声合成</span>
-                    </a>
-                    <a href="/music/project/vocal_tuning" class="menu-item">
-                        <?= icon('settings', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">人声修音 / 降噪</span>
-                    </a>
-                    <a href="/music/project/stem_separation" class="menu-item">
-                        <?= icon('git-branch', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">AI 音轨分离 / 融合</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">混音 & 母带 & 导出</div>
-                    <a href="/music/project/auto_mix" class="menu-item">
-                        <?= icon('sliders', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">自动混音</span>
-                    </a>
-                    <a href="/music/project/mastering" class="menu-item">
-                        <?= icon('star', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">自动母带</span>
-                    </a>
-                    <a href="/music/project/export" class="menu-item">
-                        <?= icon('download', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">导出设置</span>
-                    </a>
-                    <a href="/music/project/mv_generator" class="menu-item">
-                        <?= icon('video', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">生成音乐视频</span>
-                    </a>
-                </div>
-                <?php endif; ?>
-
-                <?php if ($currentPage === 'anime_production'): ?>
-                <!-- 动漫创作中心专用菜单 -->
-                <div class="menu-section">
-                    <div class="menu-section-title">企划 & 结构</div>
-                    <a href="/anime/project/create" class="menu-item">
-                        <?= icon('file-text', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">企划方案生成</span>
-                    </a>
-                    <a href="/anime/project/script_generator" class="menu-item">
-                        <?= icon('edit', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">分集脚本生成</span>
-                    </a>
-                    <a href="/anime/project/storyline" class="menu-item">
-                        <?= icon('git-branch', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">主线 / 支线管理</span>
-                    </a>
-                    <a href="/anime/project/foreshadowing" class="menu-item">
-                        <?= icon('link', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">伏笔管理</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">视觉设定</div>
-                    <a href="/anime/project/character_design" class="menu-item">
-                        <?= icon('user', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">角色设计</span>
-                    </a>
-                    <a href="/anime/project/scene_design" class="menu-item">
-                        <?= icon('image', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">场景设计</span>
-                    </a>
-                    <a href="/anime/project/storyboard" class="menu-item">
-                        <?= icon('film', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">分镜生成</span>
-                    </a>
-                    <a href="/anime/project/action_suggestion" class="menu-item">
-                        <?= icon('zap', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">动作 / 表情建议</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">动画 & 音视频</div>
-                    <a href="/anime/project/keyframe" class="menu-item">
-                        <?= icon('image', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">动画关键帧方案</span>
-                    </a>
-                    <a href="/anime/project/audio" class="menu-item">
-                        <?= icon('music', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">配音 / 音效 / BGM方案</span>
-                    </a>
-                    <a href="/anime/project/video_synthesis" class="menu-item">
-                        <?= icon('video', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">视频合成方案</span>
-                    </a>
-                    <a href="/anime/project/review" class="menu-item">
-                        <?= icon('check-circle', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">审核与发布配置</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">短剧快速生成</div>
-                    <a href="/anime/project/quick_generate" class="menu-item">
-                        <?= icon('zap', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">一键生成短剧</span>
-                    </a>
-                </div>
-                <?php endif; ?>
-
-                <?php if (!in_array($currentPage, ['novel_creation', 'ai_music', 'anime_production'])): ?>
-                <!-- 其他页面的通用菜单 -->
-                <div class="menu-section">
-                    <div class="menu-section-title">小说助手</div>
-                    <a href="/novel_creation/editor" class="menu-item">
-                        <?= icon('edit-3', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">智能编辑器</span>
-                    </a>
-                    <a href="/novel_creation/outline_generator" class="menu-item">
-                        <?= icon('list', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">大纲生成</span>
-                    </a>
-                    <a href="/novel_creation/character_manager" class="menu-item">
-                        <?= icon('users', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">角色管理</span>
-                    </a>
-                    <a href="/novel_creation/chapter_analysis" class="menu-item">
-                        <?= icon('bar-chart-2', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">章节分析</span>
-                    </a>
-                    <a href="/prompts" class="menu-item <?= ($currentPage === 'prompts') ? 'active' : '' ?>">
-                        <?= icon('code', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">提示词工程</span>
-                    </a>
-                    <a href="/knowledge" class="menu-item <?= ($currentPage === 'knowledge') ? 'active' : '' ?>">
-                        <?= icon('database', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">知识库</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">工具箱</div>
-                    <a href="/templates" class="menu-item <?= ($currentPage === 'templates') ? 'active' : '' ?>">
-                        <?= icon('file-text', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">模板库</span>
-                    </a>
-                    <a href="/agents" class="menu-item <?= ($currentPage === 'agents') ? 'active' : '' ?>">
-                        <?= icon('cpu', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">智能体</span>
-                    </a>
-                    <a href="/share" class="menu-item <?= ($currentPage === 'share') ? 'active' : '' ?>">
-                        <?= icon('share-2', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">资源分享</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">灵感与设定</div>
-                    <a href="/novel_creation/opening_generator" class="menu-item">
-                        <?= icon('star', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">黄金开篇</span>
-                    </a>
-                    <a href="/novel_creation/title_generator" class="menu-item">
-                        <?= icon('type', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">书名生成</span>
-                    </a>
-                    <a href="/novel_creation/description_generator" class="menu-item">
-                        <?= icon('file-text', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">简介生成</span>
-                    </a>
-                    <a href="/novel_creation/name_generator" class="menu-item">
-                        <?= icon('tag', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">名字生成</span>
-                    </a>
-                    <a href="/novel_creation/character_generator" class="menu-item">
-                        <?= icon('user-plus', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">人设生成</span>
-                    </a>
-                    <a href="/novel_creation/cheat_generator" class="menu-item">
-                        <?= icon('zap', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">金手指生成</span>
-                    </a>
-                    <a href="/novel_creation/cover_generator" class="menu-item">
-                        <?= icon('image', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">封面描述</span>
-                    </a>
-                    <a href="/novel_creation/worldview_generator" class="menu-item">
-                        <?= icon('globe', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">世界观生成</span>
-                    </a>
-                    <a href="/novel_creation/brainstorm_generator" class="menu-item">
-                        <?= icon('lightbulb', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">脑洞生成</span>
-                    </a>
-                    <a href="/novel_creation/short_story" class="menu-item">
-                        <?= icon('book-open', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">短篇创作</span>
-                    </a>
-                    <a href="/novel_creation/short_drama" class="menu-item">
-                        <?= icon('film', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">短剧剧本</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">进阶创作</div>
-                    <a href="/novel_creation/book_analysis" class="menu-item">
-                        <?= icon('book-open', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">拆书仿写</span>
-                    </a>
-                    <a href="/ranking" class="menu-item <?= ($currentPage === 'ranking') ? 'active' : '' ?>">
-                        <?= icon('trending-up', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">排行榜</span>
-                    </a>
-                </div>
-                <?php endif; ?>
-
-                <?php if ($currentPage === 'general_features'): ?>
-                <!-- 通用功能专用菜单 -->
-                <div class="menu-section">
-                    <div class="menu-section-title">账户与配置</div>
-                    <a href="/storage" class="menu-item">
-                        <?= icon('hard-drive', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">云存储空间</span>
-                    </a>
-                    <a href="/user_center/starry_night_config" class="menu-item">
-                        <?= icon('sliders', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">引擎配置</span>
-                    </a>
-                </div>
-                <?php endif; ?>
-
-                <?php if ($currentPage === 'community'): ?>
-                <!-- 社区专用菜单 -->
-                <div class="menu-section">
-                    <div class="menu-section-title">社区功能</div>
-                    <a href="/crowdfunding" class="menu-item">
-                        <?= icon('heart', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">创作众筹</span>
-                    </a>
-                    <a href="/feedback" class="menu-item">
-                        <?= icon('message-square', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">意见反馈</span>
-                    </a>
-                </div>
-                <?php endif; ?>
-
-                <?php if (!in_array($currentPage, ['general_features', 'community'])): ?>
-                <!-- 通用功能菜单（所有页面都显示，除了通用功能和社区页面） -->
-                <div class="menu-section">
-                    <div class="menu-section-title">账户与配置</div>
-                    <a href="/storage" class="menu-item <?= ($currentPage === 'storage') ? 'active' : '' ?>">
-                        <?= icon('hard-drive', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">云存储空间</span>
-                    </a>
-                    <a href="/user_center/starry_night_config" class="menu-item <?= ($currentPage === 'starry_night_config') ? 'active' : '' ?>">
-                        <?= icon('sliders', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">引擎配置</span>
-                    </a>
-                </div>
-
-                <div class="menu-section">
-                    <div class="menu-section-title">社区功能</div>
-                    <a href="/crowdfunding" class="menu-item <?= ($currentPage === 'crowdfunding') ? 'active' : '' ?>">
-                        <?= icon('heart', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">创作众筹</span>
-                    </a>
-                    <a href="/feedback" class="menu-item <?= ($currentPage === 'feedback') ? 'active' : '' ?>">
-                        <?= icon('message-square', ['width' => '20', 'height' => '20']) ?>
-                        <span class="nav-text">意见反馈</span>
-                    </a>
-                </div>
-                <?php endif; ?>
-                </nav>
-            </div>
-        </div>
-    </aside>
+    <?php require __DIR__ . '/user_center/_sidebar.php'; ?>
 
     <main class="main-content">
-        <header class="top-bar">
-            <div class="top-bar-left">
-                <button class="top-bar-mode-toggle" id="topBarModeToggle" type="button">
-                    <span class="mode-toggle-icon">
-                        <?= icon('grid', ['width' => '18', 'height' => '18']) ?>
-                    </span>
-                    <span class="mode-toggle-text">创作模式</span>
-                </button>
-                <button class="mobile-menu-toggle" id="mobileMenuToggle">
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                </button>
-                <div class="mode-switch-menu" id="modeSwitchMenu" aria-hidden="true">
-                    <a href="/novel" class="mode-switch-item">
-                        <span class="mode-switch-item-label">小说创作</span>
-                    </a>
-                    <a href="/music/project/list" class="mode-switch-item">
-                        <span class="mode-switch-item-label">音乐创作</span>
-                    </a>
-                    <a href="/anime/project/list" class="mode-switch-item">
-                        <span class="mode-switch-item-label">动漫制作</span>
-                    </a>
-                    <div class="mode-switch-divider"></div>
-                    <a href="/general_features" class="mode-switch-item">
-                        <span class="mode-switch-item-label">通用功能</span>
-                    </a>
-                    <a href="/community" class="mode-switch-item">
-                        <span class="mode-switch-item-label">社区</span>
-                    </a>
-                    <a href="/user_center" class="mode-switch-item">
-                        <span class="mode-switch-item-label">用户中心</span>
-                    </a>
-                </div>
-            </div>
-            
-            <div class="top-bar-center">
-                <?php if (!empty($topBarNotice) && !empty($topBarNoticeItems)): ?>
-                    <?php
-                        $priority = (int)($topBarNotice['priority'] ?? 0);
-                        if ($priority >= 80) {
-                            $noticeLevel = 'high';
-                            $noticeLabel = '重要通知';
-                        } elseif ($priority >= 40) {
-                            $noticeLevel = 'medium';
-                            $noticeLabel = '提醒';
-                        } else {
-                            $noticeLevel = 'low';
-                            $noticeLabel = '提示';
-                        }
-                        $noticeText = (string)($topBarMarqueeText ?? '');
-                    ?>
-                    <div class="top-bar-notice-pill notice-level-<?= htmlspecialchars($noticeLevel) ?>" id="topBarNoticePill" data-all-notices='<?= htmlspecialchars(json_encode($allNoticesForModal, JSON_UNESCAPED_UNICODE)) ?>' style="cursor: pointer;" title="点击查看所有通知">
-                        <span class="notice-pill-label"><?= htmlspecialchars($noticeLabel) ?></span>
-                        <span class="notice-pill-content">
-                            <span class="notice-pill-content-inner" id="topBarNoticeMarqueeText" data-notice-items='<?= htmlspecialchars(json_encode($topBarNoticeItems, JSON_UNESCAPED_UNICODE)) ?>'>
-                                <?= htmlspecialchars($noticeText) ?>
-                            </span>
-                        </span>
-                    </div>
-                <?php else: ?>
-                    <div class="top-bar-notice-pill top-bar-notice-pill-empty">
-                        <span class="notice-pill-content">
-                            <span class="notice-pill-content-inner" style="padding-left: 0; animation: none;">
-                                暂无通知
-                            </span>
-                        </span>
-                    </div>
-                <?php endif; ?>
-            </div>
-            
-            <div class="user-actions">
-                <a href="/chat" class="icon-btn" title="对话">
-                    <?= icon('message-circle', ['width' => '18', 'height' => '18']) ?>
-                    <span class="icon-btn-text">对话</span>
-                </a>
-                <button type="button" class="icon-btn" id="messageModalBtn" title="消息" style="position: relative;">
-                    <?= icon('mail', ['width' => '18', 'height' => '18']) ?>
-                    <span class="icon-btn-text">消息</span>
-                </button>
-                <button type="button" class="icon-btn" id="noticeModalBtn" title="通知" style="position: relative;">
-                    <?= icon('bell', ['width' => '18', 'height' => '18']) ?>
-                    <span class="icon-btn-text">通知</span>
-                    <?php if ($announcementUnreadCount > 0): ?>
-                        <span class="unread-count" style="position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; background: #ef4444; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; font-weight: 600; border: 2px solid var(--bg-sidebar, rgba(15, 23, 42, 0.7));">
-                            <?= $announcementUnreadCount > 99 ? '99+' : $announcementUnreadCount ?>
-                        </span>
-                    <?php endif; ?>
-                </button>
-                <a href="/membership/recharge" class="icon-btn" title="充值">
-                    <?= icon('credit-card', ['width' => '18', 'height' => '18']) ?>
-                    <span class="icon-btn-text">充值</span>
-                </a>
-                <a href="/history" class="icon-btn" title="历史">
-                    <?= icon('clock', ['width' => '18', 'height' => '18']) ?>
-                    <span class="icon-btn-text">历史</span>
-                </a>
-                <a href="<?= htmlspecialchars($tutorialUrl) ?>" class="icon-btn" title="教程" <?= strpos($tutorialUrl, 'http') === 0 ? 'target="_blank" rel="noopener noreferrer"' : '' ?>>
-                    <?= icon('book-open', ['width' => '18', 'height' => '18']) ?>
-                    <span class="icon-btn-text">教程</span>
-                </a>
-                <div class="top-bar-settings-wrapper" id="topBarSettingsDropdown">
-                    <button type="button" class="icon-btn" id="topBarSettingsBtn" title="设置">
-                        <?= icon('settings', ['width' => '18', 'height' => '18']) ?>
-                        <span class="icon-btn-text">设置</span>
-                    </button>
-                    <div class="uc-avatar-dropdown" id="topBarSettingsDropdownPanel" aria-hidden="true">
-                        <div class="dropdown-actions">
-                            <a href="/storage" class="dropdown-item">
-                                <?= icon('hard-drive', ['width' => '16', 'height' => '16']) ?>
-                                <span>云存储空间</span>
-                            </a>
-                            <a href="/user_center/starry_night_config" class="dropdown-item">
-                                <?= icon('sliders', ['width' => '16', 'height' => '16']) ?>
-                                <span>引擎配置</span>
-                            </a>
-                            <a href="/feedback" class="dropdown-item">
-                                <?= icon('message-square', ['width' => '16', 'height' => '16']) ?>
-                                <span>意见反馈</span>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-                <div class="top-bar-user" id="topBarUserDropdown">
-                    <div class="top-bar-user-trigger" id="topBarUserTrigger" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false">
-                        <div class="top-bar-user-avatar">
-                            <?php if (!empty($user['avatar'])): ?>
-                                <img src="<?= htmlspecialchars($user['avatar']) ?>" alt="头像">
-                            <?php else: ?>
-                                <span class="avatar-placeholder"><?= mb_substr(htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用'), 0, 1) ?></span>
-                            <?php endif; ?>
-                        </div>
-                        <div class="top-bar-user-meta">
-                            <div class="top-bar-user-name"><?= htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用户') ?></div>
-                            <div class="top-bar-user-status"><?= $isFestive ? '🏮 灵感如泉' : '在线' ?></div>
-                        </div>
-                    </div>
-                    <div class="uc-avatar-dropdown" id="topBarUserDropdownPanel" aria-hidden="true">
-                        <div class="dropdown-header">
-                            <div class="dropdown-avatar">
-                                <?php if (!empty($user['avatar'])): ?>
-                                    <img src="<?= htmlspecialchars($user['avatar']) ?>" alt="">
-                                <?php else: ?>
-                                    <span><?= mb_substr(htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用'), 0, 1) ?></span>
-                                <?php endif; ?>
-                            </div>
-                            <div class="dropdown-user-info">
-                                <div class="dropdown-name"><?= htmlspecialchars($user['nickname'] ?? $user['username'] ?? '用户') ?></div>
-                                <div class="dropdown-username">@<?= htmlspecialchars($user['username'] ?? $user['id'] ?? '') ?></div>
-                            </div>
-                        </div>
-                        <div class="dropdown-section">
-                            <div class="dropdown-row">
-                                <span class="dropdown-label"><?= htmlspecialchars($dropdownMembership['level_name'] ?? '普通用户') ?></span>
-                                <span class="dropdown-value"><?= ($user['status'] ?? '') === 'active' ? '正常' : htmlspecialchars($user['status'] ?? '正常') ?></span>
-                            </div>
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">包月会员：</span>
-                                <span class="dropdown-value"><?= $dropdownMembership ? '已开通' : '未开通' ?></span>
-                                <?php if (!$dropdownMembership): ?>
-                                    <a href="/membership" class="dropdown-link">开通</a>
-                                <?php endif; ?>
-                            </div>
-                            <?php 
-                            $dailyLimit = (int)($dropdownLimits['daily_word_limit'] ?? 10000);
-                            $todayUsed = $dropdownTodayConsumed ?? 0;
-                            $tokenBalance = (int)($dropdownTokenBalance['balance'] ?? $user['token_balance'] ?? 0);
-                            ?>
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">今日额度：</span>
-                                <span class="dropdown-value"><?= number_format($todayUsed) ?> / <?= number_format($dailyLimit) ?></span>
-                            </div>
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">总额度：</span>
-                                <span class="dropdown-value"><?= number_format($tokenBalance) ?></span>
-                                <a href="/membership/token-records" class="dropdown-link">详情→</a>
-                            </div>
-                        </div>
-                        <div class="dropdown-section">
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">邮箱：</span>
-                                <span class="dropdown-value"><?= htmlspecialchars($user['email'] ?? '未绑定') ?></span>
-                                <a href="/user_center/profile#email" class="dropdown-link">换绑</a>
-                            </div>
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">手机：</span>
-                                <span class="dropdown-value"><?= !empty($user['phone']) ? preg_replace('/(\d{3})\d{4}(\d{4})/', '$1****$2', $user['phone']) : '未绑定' ?></span>
-                            </div>
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">微信：</span>
-                                <span class="dropdown-value"><?= !empty($user['wechat_openid'] ?? null) ? '已绑定' : '绑定微信' ?></span>
-                            </div>
-                        </div>
-                        <div class="dropdown-section">
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">用户ID</span>
-                                <span class="dropdown-value"><?= (int)($user['id'] ?? 0) ?></span>
-                            </div>
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">邀请码</span>
-                                <span class="dropdown-value"><?= htmlspecialchars(strtoupper(substr(md5('uc_' . ($user['id'] ?? 0)), 0, 8))) ?></span>
-                            </div>
-                            <div class="dropdown-row">
-                                <span class="dropdown-label">注册时间</span>
-                                <span class="dropdown-value"><?= !empty($user['created_at']) ? date('Y/n/j', strtotime($user['created_at'])) : '-' ?></span>
-                            </div>
-                        </div>
-                        <div class="dropdown-actions dropdown-actions-bottom">
-                            <a href="/user_center/profile" class="dropdown-item">个人中心</a>
-                            <a href="/membership" class="dropdown-item">会员与套餐</a>
-                            <a href="/logout" class="dropdown-item dropdown-item-danger">退出登录</a>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </header>
+        <?php require __DIR__ . '/user_center/_topbar.php'; ?>
 
-        <div class="main-content-wrapper">
-            <div class="content-container">
-                <div class="content-body">
-                    <?= $content ?? '' ?>
+        <!-- 内容显示区域：单独一块 -->
+        <div class="region-content">
+            <div class="main-content-wrapper">
+                <div class="content-container">
+                    <div class="content-body">
+                        <?= $content ?? '' ?>
+                    </div>
                 </div>
             </div>
         </div>
@@ -934,209 +185,481 @@
     <script src="<?= htmlspecialchars(FrontendConfig::getThemeJsUrl('sidebar-toggle.js', $activeThemeId, $jsVersion)) ?>"></script>
     <script src="<?= htmlspecialchars(FrontendConfig::getThemeJsUrl('components/sidebar.js', $activeThemeId, $jsVersion)) ?>"></script>
     <script src="<?= htmlspecialchars(FrontendConfig::getThemeJsUrl('theme.js', $activeThemeId, $jsVersion)) ?>"></script>
-    <script>
-document.addEventListener('DOMContentLoaded', function() {
-    console.log('[Dropdown] DOMContentLoaded fired');
-    
-    var sidebarTrigger = document.getElementById('sidebarUserTrigger');
-    var sidebarPanel = document.getElementById('sidebarUserDropdownPanel');
-    console.log('[Dropdown] sidebarTrigger:', sidebarTrigger, 'sidebarPanel:', sidebarPanel);
-    
-    // 统一关闭所有下拉框的函数（必须在所有下拉框初始化之前定义）
-    function closeAllDropdowns(excludeId) {
-        // 关闭侧边栏用户下拉框
-        var sidebarPanel = document.getElementById('sidebarUserDropdownPanel');
-        if (sidebarPanel && sidebarPanel.id !== excludeId) {
-            sidebarPanel.classList.remove('visible');
-            sidebarPanel.setAttribute('aria-hidden', 'true');
-            var sidebarTrigger = document.getElementById('sidebarUserTrigger');
-            if (sidebarTrigger) {
-                sidebarTrigger.setAttribute('aria-expanded', 'false');
-            }
-        }
-        
-        // 关闭顶部栏个人信息下拉框
-        var topBarPanel = document.getElementById('topBarUserDropdownPanel');
-        if (topBarPanel && topBarPanel.id !== excludeId) {
-            topBarPanel.classList.remove('visible');
-            topBarPanel.setAttribute('aria-hidden', 'true');
-            var topBarTrigger = document.getElementById('topBarUserTrigger');
-            if (topBarTrigger) {
-                topBarTrigger.setAttribute('aria-expanded', 'false');
-            }
-        }
-        
-        // 关闭设置下拉框
-        var settingsPanel = document.getElementById('topBarSettingsDropdownPanel');
-        if (settingsPanel && settingsPanel.id !== excludeId) {
-            settingsPanel.classList.remove('visible');
-            settingsPanel.setAttribute('aria-hidden', 'true');
-        }
-        
-        // 关闭创作模式下拉框
-        var modeMenu = document.getElementById('modeSwitchMenu');
-        if (modeMenu && modeMenu.id !== excludeId) {
-            modeMenu.classList.remove('visible');
-            modeMenu.setAttribute('aria-hidden', 'true');
-        }
-    }
-    
-    if (sidebarTrigger && sidebarPanel) {
-        console.log('[Dropdown] Attaching sidebar event listeners');
-        function toggleSidebar(e) {
-            if (e) { e.preventDefault(); e.stopPropagation(); }
-            var open = sidebarPanel.classList.toggle('visible');
-            console.log('[Dropdown] Sidebar toggle, open:', open, 'classes:', sidebarPanel.className);
-            sidebarTrigger.setAttribute('aria-expanded', open);
-            sidebarPanel.setAttribute('aria-hidden', !open);
-            // 如果打开，关闭其他所有下拉框
-            if (open) {
-                closeAllDropdowns('sidebarUserDropdownPanel');
-            }
-        }
-        function closeSidebar() {
-            sidebarPanel.classList.remove('visible');
-            sidebarTrigger.setAttribute('aria-expanded', 'false');
-            sidebarPanel.setAttribute('aria-hidden', 'true');
-        }
-        sidebarTrigger.addEventListener('click', function(e) {
-            console.log('[Dropdown] Sidebar trigger clicked');
-            toggleSidebar(e);
-        });
-        sidebarTrigger.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSidebar(); } });
-        document.addEventListener('click', function(e) {
-            if (!e.target.closest('#sidebarUserDropdown')) closeSidebar();
-        });
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                closeAllDropdowns();
-            }
-        });
-    }
-    
-    var topBarTrigger = document.getElementById('topBarUserTrigger');
-    var topBarPanel = document.getElementById('topBarUserDropdownPanel');
-    console.log('[Dropdown] topBarTrigger:', topBarTrigger, 'topBarPanel:', topBarPanel);
-    
-    if (topBarTrigger && topBarPanel) {
-        console.log('[Dropdown] Attaching topbar event listeners');
-        function toggleTopBar(e) {
-            if (e) { e.preventDefault(); e.stopPropagation(); }
-            var open = topBarPanel.classList.toggle('visible');
-            console.log('[Dropdown] Topbar toggle, open:', open, 'classes:', topBarPanel.className);
-            console.log('[Dropdown] Topbar panel computed style:', window.getComputedStyle(topBarPanel).visibility, window.getComputedStyle(topBarPanel).opacity);
-            topBarTrigger.setAttribute('aria-expanded', open);
-            topBarPanel.setAttribute('aria-hidden', !open);
-            // 如果打开，关闭其他所有下拉框
-            if (open) {
-                closeAllDropdowns('topBarUserDropdownPanel');
-            }
-        }
-        function closeTopBar() {
-            topBarPanel.classList.remove('visible');
-            topBarTrigger.setAttribute('aria-expanded', 'false');
-            topBarPanel.setAttribute('aria-hidden', 'true');
-        }
-        topBarTrigger.addEventListener('click', function(e) {
-            console.log('[Dropdown] Topbar trigger clicked');
-            toggleTopBar(e);
-        });
-        topBarTrigger.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleTopBar(); } });
-        document.addEventListener('click', function(e) {
-            if (!e.target.closest('#topBarUserDropdown') && !e.target.closest('#topBarSettingsDropdown')) closeTopBar();
-        });
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                closeAllDropdowns();
-            }
-        });
-    }
+    <script src="<?= htmlspecialchars(FrontendConfig::getThemeJsUrl('modules/user-center-dropdowns.js', $activeThemeId, $jsVersion)) ?>"></script>
+    <script src="<?= htmlspecialchars(FrontendConfig::getThemeJsUrl('modules/user-center-notice-marquee.js', $activeThemeId, $jsVersion)) ?>"></script>
 
-    // 设置按钮点击打开空的下拉框 - 统一处理所有页面
-    (function initSettingsDropdown() {
-        var settingsBtn = document.getElementById('topBarSettingsBtn');
-        var settingsPanel = document.getElementById('topBarSettingsDropdownPanel');
-        if (!settingsBtn || !settingsPanel) return;
+    <!-- 好友系统弹窗 -->
+    <div id="friendModal" class="friend-modal" style="display: none;">
+        <div class="friend-modal-overlay"></div>
+        <div class="friend-modal-content">
+            <div class="friend-modal-header">
+                <h2 class="friend-modal-title">交友</h2>
+                <button class="friend-modal-close" id="friendModalClose" aria-label="关闭">&times;</button>
+            </div>
+            <div class="friend-system-container">
+                <!-- 左侧好友列表 -->
+                <div class="friend-list-panel">
+                    <!-- 搜索框 -->
+                    <div class="friend-search-box">
+                        <input type="text" id="friendSearchInput" class="friend-search-input" placeholder="搜索好友...">
+                        <svg class="friend-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <path d="m21 21-4.35-4.35"></path>
+                        </svg>
+                    </div>
+
+                    <!-- 分组标签 -->
+                    <div class="friend-group-tabs">
+                        <button class="friend-group-tab active" data-group="my_friends">
+                            <span>我的好友</span>
+                            <span class="friend-group-count" id="countMyFriends">0</span>
+                        </button>
+                        <button class="friend-group-tab" data-group="special_focus">
+                            <span>特别关注</span>
+                            <span class="friend-group-count" id="countSpecialFocus">0</span>
+                        </button>
+                        <button class="friend-group-tab" data-group="strangers">
+                            <span>陌生人</span>
+                            <span class="friend-group-count" id="countStrangers">0</span>
+                        </button>
+                    </div>
+
+                    <!-- 好友列表 -->
+                    <div class="friend-list" id="friendList">
+                        <div class="friend-list-loading">
+                            <div class="loading-spinner"></div>
+                            <p>加载中...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右侧聊天窗口 -->
+                <div class="friend-chat-panel" id="chatPanel">
+                    <div class="friend-chat-empty">
+                        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                        </svg>
+                        <p>选择一个好友开始聊天</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // 好友系统弹窗功能
+    (function() {
+        const friendModal = document.getElementById('friendModal');
+        const friendModalBtn = document.getElementById('friendModalBtn');
+        const friendModalBtnTop = document.getElementById('friendModalBtnTop');
+        const friendModalClose = document.getElementById('friendModalClose');
+        const friendList = document.getElementById('friendList');
+        const chatPanel = document.getElementById('chatPanel');
+        const searchInput = document.getElementById('friendSearchInput');
+        const groupTabs = document.querySelectorAll('.friend-group-tab');
         
-        function toggleSettingsMenu(e) {
-            if (e) { e.preventDefault(); e.stopPropagation(); }
-            var open = settingsPanel.classList.toggle('visible');
-            settingsPanel.setAttribute('aria-hidden', !open);
-            // 如果打开，关闭其他所有下拉框
-            if (open) {
-                closeAllDropdowns('topBarSettingsDropdownPanel');
+        let currentGroup = 'my_friends';
+        let currentFriendId = null;
+        let messagePollingInterval = null;
+        let lastMessageId = 0;
+
+        // 打开弹窗
+        function openFriendModal() {
+            friendModal.style.display = 'block';
+            setTimeout(() => {
+                friendModal.classList.add('visible');
+            }, 10);
+            init();
+        }
+
+        // 关闭弹窗
+        function closeFriendModal() {
+            friendModal.classList.remove('visible');
+            setTimeout(() => {
+                friendModal.style.display = 'none';
+                // 清理轮询
+                if (messagePollingInterval) {
+                    clearInterval(messagePollingInterval);
+                    messagePollingInterval = null;
+                }
+            }, 300);
+        }
+
+        // 初始化
+        function init() {
+            loadFriends();
+            setupEventListeners();
+        }
+
+        function setupEventListeners() {
+            // 分组切换
+            groupTabs.forEach(tab => {
+                tab.addEventListener('click', function() {
+                    groupTabs.forEach(t => t.classList.remove('active'));
+                    this.classList.add('active');
+                    currentGroup = this.dataset.group;
+                    loadFriends();
+                });
+            });
+
+            // 搜索
+            let searchTimeout;
+            searchInput.addEventListener('input', function() {
+                clearTimeout(searchTimeout);
+                searchTimeout = setTimeout(() => {
+                    loadFriends();
+                }, 300);
+            });
+        }
+
+        function loadFriends() {
+            const search = searchInput.value.trim();
+            const url = search 
+                ? `/friend/search?keyword=${encodeURIComponent(search)}`
+                : `/friend/getFriends?group=${currentGroup}`;
+
+            friendList.innerHTML = '<div class="friend-list-loading"><div class="loading-spinner"></div><p>加载中...</p></div>';
+
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        renderFriendList(data.data);
+                        updateGroupCounts(data.data);
+                    } else {
+                        friendList.innerHTML = '<div class="friend-list-empty">加载失败</div>';
+                    }
+                })
+                .catch(error => {
+                    console.error('加载好友列表失败:', error);
+                    friendList.innerHTML = '<div class="friend-list-empty">加载失败，请稍后重试</div>';
+                });
+        }
+
+        function renderFriendList(friends) {
+            if (friends.length === 0) {
+                friendList.innerHTML = '<div class="friend-list-empty">暂无好友</div>';
+                return;
+            }
+
+            friendList.innerHTML = friends.map(friend => {
+                const isOnline = friend.online_status === 'online';
+                const onlineClass = isOnline ? 'online' : 'offline';
+                const onlineLabel = isOnline ? '在线' : '离线';
+                const unreadBadge = friend.unread_count > 0 
+                    ? `<span class="friend-unread-badge">${friend.unread_count > 99 ? '99+' : friend.unread_count}</span>`
+                    : '';
+                const lastMessage = friend.last_message ? truncateText(friend.last_message, 20) : '';
+                const lastTime = friend.last_time ? formatTime(friend.last_time) : '';
+
+                return `
+                    <div class="friend-item" data-friend-id="${friend.id}" data-friend-name="${friend.nickname}">
+                        <div class="friend-avatar-wrapper">
+                            <img src="${escapeHtml(friend.avatar)}" alt="${escapeHtml(friend.nickname)}" class="friend-avatar">
+                            <span class="friend-online-status ${onlineClass}"></span>
+                        </div>
+                        <div class="friend-info">
+                            <div class="friend-name-row">
+                                <span class="friend-name">${escapeHtml(friend.nickname)}</span>
+                                ${unreadBadge}
+                            </div>
+                            <div class="friend-status-row">
+                                <span class="friend-status-badge ${onlineClass}">${onlineLabel}</span>
+                            </div>
+                            <div class="friend-signature">${escapeHtml(friend.signature)}</div>
+                            ${lastMessage ? `<div class="friend-last-message">
+                                <span class="friend-last-text">${escapeHtml(lastMessage)}</span>
+                                ${lastTime ? `<span class="friend-last-time">${lastTime}</span>` : ''}
+                            </div>` : ''}
+                        </div>
+                        <div class="friend-actions">
+                            <button class="friend-action-btn" onclick="setFriendGroup(${friend.id}, '${friend.group === 'my_friends' ? 'special_focus' : 'my_friends'}')" title="切换分组">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // 绑定点击事件
+            friendList.querySelectorAll('.friend-item').forEach(item => {
+                item.addEventListener('click', function(e) {
+                    if (e.target.closest('.friend-action-btn')) {
+                        return;
+                    }
+                    const friendId = parseInt(this.dataset.friendId);
+                    const friendName = this.dataset.friendName;
+                    selectFriend(friendId, friendName);
+                });
+            });
+        }
+
+        function updateGroupCounts(friends) {
+            const counts = {
+                my_friends: 0,
+                special_focus: 0,
+                strangers: 0
+            };
+
+            friends.forEach(friend => {
+                const group = friend.group || 'my_friends';
+                if (counts.hasOwnProperty(group)) {
+                    counts[group]++;
+                }
+            });
+
+            document.getElementById('countMyFriends').textContent = counts.my_friends;
+            document.getElementById('countSpecialFocus').textContent = counts.special_focus;
+            document.getElementById('countStrangers').textContent = counts.strangers;
+        }
+
+        function selectFriend(friendId, friendName) {
+            currentFriendId = friendId;
+            lastMessageId = 0;
+
+            friendList.querySelectorAll('.friend-item').forEach(item => {
+                item.classList.remove('active');
+                if (parseInt(item.dataset.friendId) === friendId) {
+                    item.classList.add('active');
+                }
+            });
+
+            renderChatPanel(friendId, friendName);
+            loadMessages(friendId);
+            startMessagePolling(friendId);
+        }
+
+        function renderChatPanel(friendId, friendName) {
+            chatPanel.innerHTML = `
+                <div class="friend-chat-header">
+                    <div class="friend-chat-header-info">
+                        <span class="friend-chat-name">${escapeHtml(friendName)}</span>
+                        <span class="friend-chat-status" id="chatFriendStatus">在线</span>
+                    </div>
+                </div>
+                <div class="friend-chat-messages" id="chatMessages">
+                    <div class="friend-chat-loading">
+                        <div class="loading-spinner"></div>
+                        <p>加载消息中...</p>
+                    </div>
+                </div>
+                <div class="friend-chat-input-area">
+                    <textarea id="messageInput" class="friend-chat-input" placeholder="输入消息..." rows="1"></textarea>
+                    <button id="sendMessageBtn" class="friend-chat-send-btn">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="22" y1="2" x2="11" y2="13"></line>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                        </svg>
+                    </button>
+                </div>
+            `;
+
+            const sendBtn = document.getElementById('sendMessageBtn');
+            const messageInput = document.getElementById('messageInput');
+            if (sendBtn) {
+                sendBtn.addEventListener('click', sendMessage);
+            }
+            if (messageInput) {
+                messageInput.addEventListener('keypress', function(e) {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        sendMessage();
+                    }
+                });
+                messageInput.addEventListener('input', function() {
+                    this.style.height = 'auto';
+                    this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+                });
             }
         }
-        
-        function closeSettingsMenu() {
-            settingsPanel.classList.remove('visible');
-            settingsPanel.setAttribute('aria-hidden', 'true');
+
+        function loadMessages(friendId) {
+            const url = `/friend/getMessages?friend_id=${friendId}&since_id=${lastMessageId}`;
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        renderMessages(data.data);
+                        if (data.data.length > 0) {
+                            lastMessageId = Math.max(...data.data.map(m => m.id));
+                        }
+                    } else {
+                        document.getElementById('chatMessages').innerHTML = 
+                            '<div class="friend-chat-error">加载消息失败</div>';
+                    }
+                })
+                .catch(error => {
+                    console.error('加载消息失败:', error);
+                    document.getElementById('chatMessages').innerHTML = 
+                        '<div class="friend-chat-error">加载失败，请稍后重试</div>';
+                });
         }
-        
-        // 点击设置按钮
-        settingsBtn.addEventListener('click', function(e) {
-            toggleSettingsMenu(e);
-        });
-        
-        // 键盘支持
-        settingsBtn.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                toggleSettingsMenu();
+
+        function renderMessages(messages) {
+            const messagesContainer = document.getElementById('chatMessages');
+            
+            if (messages.length === 0 && messagesContainer.innerHTML.includes('loading')) {
+                messagesContainer.innerHTML = '<div class="friend-chat-empty-msg">暂无消息，开始聊天吧~</div>';
+                return;
             }
-        });
-        
-        // 点击外部关闭
-        document.addEventListener('click', function(e) {
-            if (!e.target.closest('#topBarSettingsDropdown')) {
-                closeSettingsMenu();
+
+            messages.forEach(msg => {
+                const messageEl = document.createElement('div');
+                messageEl.className = `friend-chat-message ${msg.is_me ? 'friend-message-me' : 'friend-message-other'}`;
+                
+                const time = formatChatTime(msg.created_at);
+                messageEl.innerHTML = `
+                    <div class="friend-message-content">
+                        <div class="friend-message-text">${escapeHtml(msg.content)}</div>
+                        <div class="friend-message-time">${time}</div>
+                    </div>
+                `;
+                
+                messagesContainer.appendChild(messageEl);
+            });
+
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const content = messageInput ? messageInput.value.trim() : '';
+
+            if (!content || !currentFriendId) {
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('friend_id', currentFriendId);
+            formData.append('content', content);
+
+            fetch('/friend/sendMessage', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    messageInput.value = '';
+                    messageInput.style.height = 'auto';
+                    loadMessages(currentFriendId);
+                    loadFriends();
+                } else {
+                    alert(data.message || '发送失败');
+                }
+            })
+            .catch(error => {
+                console.error('发送消息失败:', error);
+                alert('发送失败，请稍后重试');
+            });
+        }
+
+        function startMessagePolling(friendId) {
+            if (messagePollingInterval) {
+                clearInterval(messagePollingInterval);
+            }
+
+            messagePollingInterval = setInterval(() => {
+                if (currentFriendId === friendId) {
+                    loadMessages(friendId);
+                }
+            }, 3000);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function truncateText(text, maxLength) {
+            if (text.length <= maxLength) return text;
+            return text.substring(0, maxLength) + '...';
+        }
+
+        function formatTime(timeStr) {
+            const time = new Date(timeStr);
+            const now = new Date();
+            const diff = now - time;
+            const minutes = Math.floor(diff / 60000);
+            const hours = Math.floor(diff / 3600000);
+            const days = Math.floor(diff / 86400000);
+
+            if (minutes < 1) return '刚刚';
+            if (minutes < 60) return `${minutes}分钟前`;
+            if (hours < 24) return `${hours}小时前`;
+            if (days < 7) return `${days}天前`;
+            
+            return time.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
+        }
+
+        function formatChatTime(timeStr) {
+            const time = new Date(timeStr);
+            const now = new Date();
+            const diff = now - time;
+            const isToday = diff < 86400000 && time.getDate() === now.getDate();
+            const isYesterday = diff < 172800000 && time.getDate() === now.getDate() - 1;
+
+            if (isToday) {
+                return time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+            } else if (isYesterday) {
+                return '昨天 ' + time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+            } else {
+                return time.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) + ' ' +
+                       time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+            }
+        }
+
+        window.setFriendGroup = function(friendId, group) {
+            const formData = new FormData();
+            formData.append('friend_id', friendId);
+            formData.append('group', group);
+
+            fetch('/friend/setGroup', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    loadFriends();
+                } else {
+                    alert(data.message || '设置失败');
+                }
+            })
+            .catch(error => {
+                console.error('设置分组失败:', error);
+                alert('设置失败，请稍后重试');
+            });
+        };
+
+        // 事件监听
+        if (friendModalBtn) {
+            friendModalBtn.addEventListener('click', openFriendModal);
+        }
+        if (friendModalBtnTop) {
+            friendModalBtnTop.addEventListener('click', openFriendModal);
+        }
+        if (friendModalClose) {
+            friendModalClose.addEventListener('click', closeFriendModal);
+        }
+        if (friendModal) {
+            friendModal.addEventListener('click', function(e) {
+                if (e.target === friendModal || e.target.classList.contains('friend-modal-overlay')) {
+                    closeFriendModal();
+                }
+            });
+        }
+
+        window.addEventListener('beforeunload', function() {
+            if (messagePollingInterval) {
+                clearInterval(messagePollingInterval);
             }
         });
     })();
-
-    var modeToggle = document.getElementById('topBarModeToggle');
-    var modeMenu = document.getElementById('modeSwitchMenu');
-    console.log('[Dropdown] modeToggle:', modeToggle, 'modeMenu:', modeMenu);
-    
-    if (modeToggle && modeMenu) {
-        console.log('[Dropdown] Attaching mode toggle event listeners');
-        function toggleModeMenu(e) {
-            if (e) { e.preventDefault(); e.stopPropagation(); }
-            var open = modeMenu.classList.toggle('visible');
-            console.log('[Dropdown] Mode toggle, open:', open, 'classes:', modeMenu.className);
-            console.log('[Dropdown] Mode menu computed style:', window.getComputedStyle(modeMenu).visibility, window.getComputedStyle(modeMenu).opacity);
-            modeMenu.setAttribute('aria-hidden', !open);
-            // 如果打开，关闭其他所有下拉框
-            if (open) {
-                closeAllDropdowns('modeSwitchMenu');
-            }
-        }
-        function closeModeMenu() {
-            modeMenu.classList.remove('visible');
-            modeMenu.setAttribute('aria-hidden', 'true');
-        }
-        modeToggle.addEventListener('click', function(e) {
-            console.log('[Dropdown] Mode toggle clicked');
-            toggleModeMenu(e);
-        });
-        modeToggle.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                toggleModeMenu();
-            }
-        });
-        document.addEventListener('click', function (e) {
-            if (!e.target.closest('.top-bar-left')) {
-                closeModeMenu();
-            }
-        });
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') {
-                closeAllDropdowns();
-            }
-        });
-    }
-});
     </script>
     <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -1364,9 +887,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 <button class="message-modal-close" id="messageModalClose" aria-label="关闭">&times;</button>
             </div>
             <div class="message-modal-tabs">
-                <button class="message-tab active" data-category="friend">
-                    <span class="tab-name">好友消息</span>
-                    <span class="tab-badge" id="tabBadgeFriend" style="display: none;">0</span>
+                <button class="message-tab active" data-category="friend_request">
+                    <span class="tab-name">好友申请</span>
+                    <span class="tab-badge" id="tabBadgeFriendRequest" style="display: none;">0</span>
+                </button>
+                <button class="message-tab" data-category="friend_message">
+                    <span class="tab-name">私信</span>
+                    <span class="tab-badge" id="tabBadgeFriendMessage" style="display: none;">0</span>
+                </button>
+                <button class="message-tab" data-category="community">
+                    <span class="tab-name">社区</span>
+                    <span class="tab-badge" id="tabBadgeCommunity" style="display: none;">0</span>
                 </button>
             </div>
             <div class="message-modal-body" id="messageModalBody">
@@ -1386,7 +917,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const messageModalClose = document.getElementById('messageModalClose');
         const messageModalBody = document.getElementById('messageModalBody');
         const messageTabs = document.querySelectorAll('.message-tab');
-        let currentCategory = 'friend';
+        let currentCategory = 'friend_request';
 
         // 打开弹窗
         function openMessageModal() {
@@ -1427,30 +958,83 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // 渲染消息列表
         function renderMessages(data) {
-            if (!data.items || data.items.length === 0) {
-                messageModalBody.innerHTML = '<div class="message-empty"><div class="empty-icon">📭</div><p>暂无消息</p></div>';
+            if (!data || !data.items || data.items.length === 0) {
+                messageModalBody.innerHTML = '<div class="message-empty"><div class="empty-icon">📭</div><p>暂无内容</p></div>';
                 return;
             }
 
-            let html = '<div class="message-list">';
+            let html = `<div class="message-list" data-category="${escapeHtml(data.category || '')}">`;
             data.items.forEach(item => {
                 const time = formatTime(item.time);
                 const isUnread = !item.is_read;
+                const title = escapeHtml(item.title || '无标题');
+                const content = escapeHtml(item.content || '');
+                const preview = content.length > 160 ? (content.substring(0, 160) + '...') : content;
+
+                // friend_request: accept/reject
+                if (item.type === 'friend_request') {
+                    html += `
+                        <div class="message-item ${isUnread ? 'unread' : ''}" data-id="${item.id}">
+                            <div class="message-item-header">
+                                <div class="message-item-title-row">
+                                    ${isUnread ? '<span class="unread-dot"></span>' : ''}
+                                    <h3 class="message-item-title">${title}</h3>
+                                </div>
+                                <div class="message-item-meta">
+                                    <span class="message-item-time">${time}</span>
+                                    <span class="read-status unread">待处理</span>
+                                </div>
+                            </div>
+                            <div class="message-item-content">${preview || '—'}</div>
+                            <div class="message-item-actions">
+                                <button class="btn-mark-read" onclick="respondFriendRequest(${item.request_id}, 'accept')">同意</button>
+                                <button class="btn-mark-read" onclick="respondFriendRequest(${item.request_id}, 'reject')">拒绝</button>
+                            </div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                // friend_message: show unread badge + go chat
+                if (item.type === 'friend_message') {
+                    const unreadCount = item.unread_count || 0;
+                    html += `
+                        <div class="message-item ${unreadCount > 0 ? 'unread' : ''}" data-id="${item.id}">
+                            <div class="message-item-header">
+                                <div class="message-item-title-row">
+                                    ${unreadCount > 0 ? '<span class="unread-dot"></span>' : ''}
+                                    <h3 class="message-item-title">${title}</h3>
+                                </div>
+                                <div class="message-item-meta">
+                                    <span class="message-item-time">${time}</span>
+                                    ${unreadCount > 0 ? `<span class="read-status unread">${unreadCount > 99 ? '99+' : unreadCount} 未读</span>` : '<span class="read-status">已读</span>'}
+                                </div>
+                            </div>
+                            <div class="message-item-content">${preview || '—'}</div>
+                            <div class="message-item-actions">
+                                <a class="btn-mark-read" href="/friend">去聊天</a>
+                            </div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                // site_message/community
+                const canMarkRead = isUnread && (item.message_id || item.id);
                 html += `
                     <div class="message-item ${isUnread ? 'unread' : ''}" data-id="${item.id}">
                         <div class="message-item-header">
                             <div class="message-item-title-row">
                                 ${isUnread ? '<span class="unread-dot"></span>' : ''}
-                                ${item.is_top ? '<span class="top-badge">置顶</span>' : ''}
-                                <h3 class="message-item-title">${escapeHtml(item.title || '无标题')}</h3>
+                                <h3 class="message-item-title">${title}</h3>
                             </div>
                             <div class="message-item-meta">
                                 <span class="message-item-time">${time}</span>
                                 ${isUnread ? '<span class="read-status unread">未读</span>' : '<span class="read-status">已读</span>'}
                             </div>
                         </div>
-                        <div class="message-item-content">${escapeHtml(item.content || '').substring(0, 100)}${item.content && item.content.length > 100 ? '...' : ''}</div>
-                        ${isUnread ? `<div class="message-item-actions"><button class="btn-mark-read" onclick="markMessageAsRead(${item.id}, '${data.category}')">标记已读</button></div>` : ''}
+                        <div class="message-item-content">${preview || '—'}</div>
+                        ${canMarkRead ? `<div class="message-item-actions"><button class="btn-mark-read" onclick="markSiteMessageRead(${item.message_id || item.id})">标记已读</button></div>` : ''}
                     </div>
                 `;
             });
@@ -1476,7 +1060,9 @@ document.addEventListener('DOMContentLoaded', function () {
         // 更新标签页徽章
         function updateTabBadges(summary) {
             const badges = {
-                friend: document.getElementById('tabBadgeFriend')
+                friend_request: document.getElementById('tabBadgeFriendRequest'),
+                friend_message: document.getElementById('tabBadgeFriendMessage'),
+                community: document.getElementById('tabBadgeCommunity')
             };
 
             Object.keys(badges).forEach(category => {
@@ -1493,7 +1079,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // 更新顶部导航栏徽章
         function updateTopBarBadge(summary) {
-            const total = summary.friend || 0;
+            const total = (summary.friend_request || 0) + (summary.friend_message || 0) + (summary.community || 0);
             const badge = document.getElementById('messageUnreadBadge');
             if (total > 0) {
                 if (badge) {
@@ -1539,30 +1125,41 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         // 标记消息为已读
-        window.markMessageAsRead = function(id, category) {
+        window.markSiteMessageRead = function(messageId) {
             fetch('/messages/mark-read', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                },
-                body: 'announcement_id=' + id
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    // 重新加载当前分类的消息
-                    loadMessages(category);
-                    // 更新未读数量
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'message_id=' + encodeURIComponent(messageId)
+            }).then(r => r.json()).then(res => {
+                if (res.success) {
+                    loadMessages(currentCategory);
                     loadUnreadSummary();
                 } else {
-                    alert(data.message || '操作失败');
+                    alert(res.message || '操作失败');
                 }
-            })
-            .catch(error => {
-                console.error('标记已读失败:', error);
+            }).catch(err => {
+                console.error('标记已读失败:', err);
                 alert('操作失败，请稍后重试');
             });
-        };
+        }
+
+        window.respondFriendRequest = function(requestId, action) {
+            fetch('/friend-request/respond', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'request_id=' + encodeURIComponent(requestId) + '&action=' + encodeURIComponent(action)
+            }).then(r => r.json()).then(res => {
+                if (res.success) {
+                    loadMessages('friend_request');
+                    loadUnreadSummary();
+                } else {
+                    alert(res.message || '操作失败');
+                }
+            }).catch(err => {
+                console.error('处理好友申请失败:', err);
+                alert('操作失败，请稍后重试');
+            });
+        }
 
         // 事件监听
         if (messageModalBtn) {

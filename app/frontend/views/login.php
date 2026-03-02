@@ -111,12 +111,16 @@ $siteLogoForAuth = (string)($site_logo ?? '');
                     </button>
                 </form>
 
-                <?php if (!empty($third_party_login_buttons) && is_array($third_party_login_buttons) && count($third_party_login_buttons) > 0): ?>
+                <?php 
+                // 确保变量存在且不为空
+                $thirdPartyButtons = $third_party_login_buttons ?? [];
+                if (!empty($thirdPartyButtons) && is_array($thirdPartyButtons) && count($thirdPartyButtons) > 0): 
+                ?>
                 <div class="auth-divider">
                     <span>或使用以下方式登录</span>
                 </div>
                 <div class="auth-third-party">
-                    <?php foreach ($third_party_login_buttons as $button): ?>
+                    <?php foreach ($thirdPartyButtons as $button): ?>
                         <?= $button ?>
                     <?php endforeach; ?>
                 </div>

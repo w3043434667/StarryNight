@@ -1058,7 +1058,7 @@ class AuthController
                 }
             }
 
-            // 检查昵称是否已存在（如果提供了昵称）
+            // 检查昵称是否已存在（如果用户手动提供了昵称）
             $nickname = trim((string)($_POST['nickname'] ?? ''));
             if (!empty($nickname)) {
                 $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE `nickname` = :nickname LIMIT 1");
@@ -1080,6 +1080,16 @@ class AuthController
                 exit;
             }
             
+            // 如果用户没有手动填写昵称，则为其生成一个“看起来随机但全站唯一且稳定”的初始昵称：
+            // 规则与用户中心顶部栏保持一致：星夜用户#XXXX（XXXX 为基于 userId 计算出的短哈希）
+            $generatedNickname = null;
+            if ($nickname === '') {
+                $baseName = '星夜用户';
+                // 利用刚生成的用户 ID 计算短标签：确保同一用户稳定、不同用户之间几乎不会重复
+                $hash = strtoupper(substr(dechex(crc32('nick_' . $userId)), 0, 4));
+                $generatedNickname = $baseName . '#' . $hash;
+            }
+            
             // 创建用户（使用指定的ID）
             $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
             $sql = "INSERT INTO `{$table}` (id, username, nickname, email, phone, password, register_ip) VALUES (:id, :username, :nickname, :email, :phone, :password, :register_ip)";
@@ -1087,7 +1097,8 @@ class AuthController
             $stmt->execute([
                 ':id' => $userId,
                 ':username' => $username,
-                ':nickname' => !empty($nickname) ? $nickname : null,
+                // 昵称优先使用用户手动填写，否则回退到我们生成的初始昵称
+                ':nickname' => !empty($nickname) ? $nickname : ($generatedNickname ?? null),
                 ':email' => !empty($email) ? $email : null,
                 ':phone' => !empty($phone) ? $phone : null,
                 ':password' => $hashedPassword,

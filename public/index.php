@@ -435,6 +435,26 @@ $router->post('/user_center/save_starry_night_config', ['app\frontend\controller
 $router->get('/user_center/consistency_config', ['app\frontend\controller\UserCenterController', 'consistencyConfig']);
 $router->post('/user_center/save_consistency_config', ['app\frontend\controller\UserCenterController', 'saveConsistencyConfig']);
 
+// 前端好友系统（用于用户中心弹窗与交友页面）
+$router->get('/friend', ['app\frontend\controller\FriendController', 'index']);
+$router->get('/friend/getFriends', ['app\frontend\controller\FriendController', 'getFriends']);
+$router->get('/friend/search', ['app\frontend\controller\FriendController', 'search']);
+$router->post('/friend/setGroup', ['app\frontend\controller\FriendController', 'setGroup']);
+$router->get('/friend/getMessages', ['app\frontend\controller\FriendController', 'getMessages']);
+$router->post('/friend/sendMessage', ['app\frontend\controller\FriendController', 'sendMessage']);
+$router->get('/friend/getUnreadCount', ['app\frontend\controller\FriendController', 'getUnreadCount']);
+
+// 好友申请（消息弹窗通知）
+$router->get('/friend-request/incoming', ['app\frontend\controller\FriendRequestController', 'incoming']);
+$router->get('/friend-request/outgoing', ['app\frontend\controller\FriendRequestController', 'outgoing']);
+$router->post('/friend-request/send', ['app\frontend\controller\FriendRequestController', 'send']);
+$router->post('/friend-request/respond', ['app\frontend\controller\FriendRequestController', 'respond']);
+
+// 社区关注（消息-社区通知）
+$router->post('/community/follow', ['app\frontend\controller\FollowController', 'follow']);
+$router->post('/community/unfollow', ['app\frontend\controller\FollowController', 'unfollow']);
+$router->get('/community/followers', ['app\frontend\controller\FollowController', 'followers']);
+
 // 前端存储
 $router->get('/storage', ['app\frontend\controller\StorageController', 'index']);
 

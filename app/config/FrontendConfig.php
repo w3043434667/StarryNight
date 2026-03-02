@@ -35,6 +35,32 @@ class FrontendConfig
     public const ROUTE_CONTACT = '/contact';
     
     /**
+     * 用户中心 / 通用功能等常用路由
+     */
+    public const ROUTE_USER_CENTER = '/user_center';
+    public const ROUTE_USER_PROFILE_SETTINGS = '/user_center/profile';
+    public const ROUTE_USER_STARRY_NIGHT_CONFIG = '/user_center/starry_night_config';
+    public const ROUTE_STORAGE = '/storage';
+    public const ROUTE_MEMBERSHIP = '/membership';
+    public const ROUTE_MEMBERSHIP_RECHARGE = '/membership/recharge';
+    public const ROUTE_MEMBERSHIP_TOKEN_RECORDS = '/membership/token-records';
+    public const ROUTE_HISTORY = '/history';
+    public const ROUTE_FRIEND = '/friend';
+    public const ROUTE_RANKING = '/ranking';
+    public const ROUTE_CROWDFUNDING = '/crowdfunding';
+    public const ROUTE_SHARE = '/share';
+    public const ROUTE_PROMPTS = '/prompts';
+    public const ROUTE_KNOWLEDGE = '/knowledge';
+    public const ROUTE_TEMPLATES = '/templates';
+    public const ROUTE_AGENTS = '/agents';
+    public const ROUTE_GENERAL_FEATURES = '/general_features';
+    public const ROUTE_COMMUNITY = '/community';
+    public const ROUTE_NOVEL = '/novel';
+    public const ROUTE_MUSIC_PROJECT_LIST = '/music/project/list';
+    public const ROUTE_ANIME_PROJECT_LIST = '/anime/project/list';
+    public const ROUTE_LOGOUT = '/logout';
+    
+    /**
      * 前端静态资源及 PWA 相关常量
      */
     public const MANIFEST_PATH = '/manifest.json';
@@ -68,6 +94,29 @@ class FrontendConfig
     public const SIDEBAR_MOBILE_BREAKPOINT = 1024;
     
     public const FESTIVE_MONTHS = ['01', '02'];
+    
+    /**
+     * 用户中心相关默认配置 / 阈值，避免在视图中出现魔法值
+     */
+    public const USER_CENTER_DAILY_WORD_LIMIT_DEFAULT = 10000;
+    
+    public const NOTICE_PRIORITY_HIGH = 80;
+    public const NOTICE_PRIORITY_MEDIUM = 40;
+    
+    /**
+     * 顶部通知 / 图表等第三方资源
+     */
+    public const CHART_JS_CDN_URL = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js';
+    
+    /**
+     * 需要隐藏用户中心左侧菜单的页面标识列表
+     */
+    public const USER_CENTER_HIDE_MENU_PAGES = ['profile', 'community', 'dashboard'];
+    
+    public static function shouldHideUserCenterMenu(string $currentPage): bool
+    {
+        return in_array($currentPage, self::USER_CENTER_HIDE_MENU_PAGES, true);
+    }
     
     public static function getStaticPath(string $subPath = ''): string
     {

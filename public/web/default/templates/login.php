@@ -78,11 +78,15 @@ $rememberModeFromCookie = $_COOKIE['remember_mode'] ?? 'session';
             <button type="submit" class="btn-login">登录</button>
         </form>
 
-        <?php if (!empty($third_party_login_buttons) && is_array($third_party_login_buttons) && count($third_party_login_buttons) > 0): ?>
+        <?php 
+        // 确保变量存在且不为空
+        $thirdPartyButtons = $third_party_login_buttons ?? [];
+        if (!empty($thirdPartyButtons) && is_array($thirdPartyButtons) && count($thirdPartyButtons) > 0): 
+        ?>
         <div class="third-party-block">
             <div class="third-party-title">或使用以下方式登录</div>
             <div class="third-party-buttons">
-                <?php foreach ($third_party_login_buttons as $button): ?>
+                <?php foreach ($thirdPartyButtons as $button): ?>
                     <?= $button ?>
                 <?php endforeach; ?>
             </div>

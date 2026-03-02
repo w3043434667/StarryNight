@@ -947,6 +947,70 @@ body.page-register::after {
         padding: 14px 20px;
         font-size: 0.95rem;
     }
+    
+    .auth-divider {
+        margin: 20px 0;
+    }
+    
+    .auth-divider span {
+        padding: 0 12px;
+        font-size: 0.8rem;
+    }
+    
+    .auth-third-party {
+        gap: 10px;
+    }
+    
+    .auth-third-party .third-party-btn,
+    .auth-third-party a,
+    .auth-third-party button {
+        width: 44px;
+        height: 44px;
+    }
+    
+    .auth-third-party svg,
+    .auth-third-party img {
+        width: 20px;
+        height: 20px;
+    }
+}
+
+/* 超小屏幕优化 */
+@media (max-width: 360px) {
+    .auth-brand {
+        min-height: 25vh;
+        padding: 20px 16px;
+    }
+    
+    .brand-headline {
+        font-size: 1.3rem;
+    }
+    
+    .brand-description {
+        font-size: 0.9rem;
+    }
+    
+    .auth-form-section {
+        padding: 16px 12px;
+    }
+    
+    .auth-form-container {
+        padding: 20px 16px;
+    }
+    
+    .auth-title {
+        font-size: 1.3rem;
+    }
+    
+    .field-input {
+        padding: 12px 14px;
+        font-size: 16px; /* 防止iOS自动缩放 */
+    }
+    
+    .auth-submit {
+        padding: 12px 18px;
+        font-size: 0.9rem;
+    }
 }
 
 /* 深色模式优化 */

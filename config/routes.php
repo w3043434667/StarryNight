@@ -189,6 +189,15 @@ return [
             ['GET', '/user-center/profile', [\app\frontend\controller\UserCenterController::class, 'profilePage']],
             ['GET', '/user-center/settings', [\app\frontend\controller\UserCenterController::class, 'settingsPage']],
             
+            // 好友系统
+            ['GET', '/friend', [\app\frontend\controller\FriendController::class, 'index']],
+            ['GET', '/friend/getFriends', [\app\frontend\controller\FriendController::class, 'getFriends']],
+            ['GET', '/friend/search', [\app\frontend\controller\FriendController::class, 'search']],
+            ['POST', '/friend/setGroup', [\app\frontend\controller\FriendController::class, 'setGroup']],
+            ['GET', '/friend/getMessages', [\app\frontend\controller\FriendController::class, 'getMessages']],
+            ['POST', '/friend/sendMessage', [\app\frontend\controller\FriendController::class, 'sendMessage']],
+            ['GET', '/friend/getUnreadCount', [\app\frontend\controller\FriendController::class, 'getUnreadCount']],
+            
             // 小说页面
             ['GET', '/novels', [\app\frontend\controller\NovelController::class, 'indexPage']],
             ['GET', '/novels/{id}', [\app\frontend\controller\NovelController::class, 'showPage']],
