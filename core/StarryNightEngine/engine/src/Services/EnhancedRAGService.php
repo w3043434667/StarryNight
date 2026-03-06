@@ -32,7 +32,6 @@ use LLPhant\Chat\ChatInterface;
 use LLPhant\Embeddings\EmbeddingGenerator\EmbeddingGeneratorInterface;
 use LLPhant\Embeddings\VectorStores\VectorStoreBase;
 use app\models\AIChannel;
-use app\models\AIPresetModel;
 
 /**
  * 增强RAG系统服务

@@ -92,11 +92,28 @@ class Router
         $requestUri = $_SERVER['REQUEST_URI'] ?? '/';
         $path = parse_url($requestUri, PHP_URL_PATH) ?: '/';
         $uri = trim($path, '/');
+        
+        // 处理空 URI（根路径或只有斜杠的情况）
+        if ($uri === '') {
+            $uri = '/';
+        }
 
         if (isset($this->routes[$method])) {
             foreach ($this->routes[$method] as $route) {
                 $pattern = $route['pattern'];
                 $callback = $route['callback'];
+
+                // 处理空模式（根路径）
+                if ($pattern === '' && $uri === '/') {
+                    $this->executeCallback($callback, []);
+                    return;
+                }
+                
+                // 处理空 URI 匹配空模式的情况
+                if ($pattern === '' && $uri === '') {
+                    $this->executeCallback($callback, []);
+                    return;
+                }
 
                 if ($pattern === $uri) {
                     $this->executeCallback($callback, []);

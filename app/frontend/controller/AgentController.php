@@ -193,7 +193,7 @@ class AgentController
     /**
      * 使用智能体
      */
-    public function use()
+    public function useAgent()
     {
         $userId = $this->checkAuth();
         $id = $_POST['id'] ?? null;

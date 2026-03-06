@@ -97,14 +97,18 @@ class NovelCharacter
     {
         $pdo = Database::pdo();
         $prefix = Database::prefix();
+        // 根据数据库表结构，关系表使用 character_id 和 related_character_id
+        // 需要通过角色的 novel_id 来过滤关系
         $stmt = $pdo->prepare("
             SELECT r.*, 
-                   c1.name as character1_name, 
-                   c2.name as character2_name
+                   c1.name as character1_name,
+                   c1.novel_id as character1_novel_id,
+                   c2.name as character2_name,
+                   c2.novel_id as character2_novel_id
             FROM `{$prefix}novel_character_relationships` r
-            LEFT JOIN `{$prefix}novel_characters` c1 ON r.character_id_1 = c1.id
-            LEFT JOIN `{$prefix}novel_characters` c2 ON r.character_id_2 = c2.id
-            WHERE r.novel_id = :novel_id
+            LEFT JOIN `{$prefix}novel_characters` c1 ON r.character_id = c1.id
+            LEFT JOIN `{$prefix}novel_characters` c2 ON r.related_character_id = c2.id
+            WHERE c1.novel_id = :novel_id AND c2.novel_id = :novel_id
         ");
         $stmt->execute([':novel_id' => $novelId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -115,18 +119,28 @@ class NovelCharacter
         $pdo = Database::pdo();
         $prefix = Database::prefix();
 
-        // 检查是否已存在
+        // 验证两个角色都属于同一本小说
+        $char1 = self::find($characterId1);
+        $char2 = self::find($characterId2);
+        if (!$char1 || !$char2 || $char1['novel_id'] != $novelId || $char2['novel_id'] != $novelId) {
+            throw new \Exception('角色必须属于同一本小说');
+        }
+
+        // 检查是否已存在（双向检查）
         $stmt = $pdo->prepare("SELECT id FROM `{$prefix}novel_character_relationships` 
-                              WHERE character_id_1 = :c1 AND character_id_2 = :c2");
+                              WHERE (character_id = :c1 AND related_character_id = :c2)
+                                 OR (character_id = :c2 AND related_character_id = :c1)");
         $stmt->execute([':c1' => $characterId1, ':c2' => $characterId2]);
         $existing = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($existing) {
-            // 更新
+            // 更新（统一使用 character_id = c1, related_character_id = c2 的格式）
             $stmt = $pdo->prepare("UPDATE `{$prefix}novel_character_relationships` 
-                                   SET relationship_type = :type, description = :desc
+                                   SET character_id = :c1, related_character_id = :c2, relation_type = :type, description = :desc
                                    WHERE id = :id");
             $stmt->execute([
+                ':c1' => $characterId1,
+                ':c2' => $characterId2,
                 ':type' => $relationshipType,
                 ':desc' => $description,
                 ':id' => $existing['id']
@@ -135,10 +149,9 @@ class NovelCharacter
         } else {
             // 新建
             $stmt = $pdo->prepare("INSERT INTO `{$prefix}novel_character_relationships` 
-                                   (novel_id, character_id_1, character_id_2, relationship_type, description)
-                                   VALUES (:novel_id, :c1, :c2, :type, :desc)");
+                                   (character_id, related_character_id, relation_type, description)
+                                   VALUES (:c1, :c2, :type, :desc)");
             $stmt->execute([
-                ':novel_id' => $novelId,
                 ':c1' => $characterId1,
                 ':c2' => $characterId2,
                 ':type' => $relationshipType,

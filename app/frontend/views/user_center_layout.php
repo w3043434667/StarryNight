@@ -150,6 +150,9 @@
     <link rel="stylesheet" href="<?= htmlspecialchars(FrontendConfig::getThemeCssUrl('pages/novel-creation.css', $activeThemeId, $themeVersion)) ?>">
     <script src="<?= htmlspecialchars(FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_JS . '/modules/novel-creation.js', $themeVersion)) ?>"></script>
     <?php endif; ?>
+    <?php if ($currentPage === 'ai_painting'): ?>
+    <link rel="stylesheet" href="<?= htmlspecialchars(FrontendConfig::getThemeCssUrl('pages/ai-painting.css', $activeThemeId, $themeVersion)) ?>">
+    <?php endif; ?>
     <script src="<?= htmlspecialchars(FrontendConfig::CHART_JS_CDN_URL) ?>" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <!-- 通知弹窗 JS -->
     <script src="<?= htmlspecialchars(FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_JS . '/modules/notice-modal.js', $themeVersion)) ?>"></script>

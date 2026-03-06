@@ -11,7 +11,7 @@ use app\config\FrontendConfig;
 $themeManager = new ThemeManager();
 $activeThemeId = $themeManager->getActiveThemeId('web') ?? FrontendConfig::THEME_DEFAULT;
 $themeBasePath = FrontendConfig::getThemePath($activeThemeId);
-$cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_CSS . '/pages/novel-creation.css');
+$cssPath = FrontendConfig::getThemeCssUrl('pages/novel-creation.css', $activeThemeId);
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -44,7 +44,7 @@ $cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_
         
         <!-- 小说选择 -->
         <div class="novel-select-section">
-            <select id="novelSelect" onchange="switchNovel(this.value)">
+            <select id="novelSelect" class="uc-select" onchange="switchNovel(this.value)">
                 <option value="0">-- 请选择小说 --</option>
                 <?php foreach ($novels as $novel): ?>
                 <option value="<?= $novel['id'] ?>" <?= $novel_id == $novel['id'] ? 'selected' : '' ?>>
@@ -70,7 +70,7 @@ $cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_
                     
                     <div class="form-group">
                         <label>小说类型</label>
-                        <select name="type" required>
+                        <select name="type" class="uc-select" required>
                             <option value="">-- 请选择 --</option>
                             <option value="长篇小说">长篇小说</option>
                             <option value="中篇小说">中篇小说</option>
@@ -96,7 +96,7 @@ $cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_
                     
                     <div class="form-group">
                         <label>大纲级别</label>
-                        <select name="outline_level">
+                        <select name="outline_level" class="uc-select">
                             <option value="chapter">章节级大纲</option>
                             <option value="plot">情节点级大纲</option>
                             <option value="detail">细纲级大纲</option>

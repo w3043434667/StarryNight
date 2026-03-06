@@ -45,10 +45,9 @@ return [
             ['PUT', '/novels/{novel_id}/chapters/{chapter_id}', [\app\frontend\controller\NovelController::class, 'updateChapter']],
             ['DELETE', '/novels/{novel_id}/chapters/{chapter_id}', [\app\frontend\controller\NovelController::class, 'destroyChapter']],
             
-            // AI创作
-            ['POST', '/ai/generate', [\app\frontend\controller\NovelCreationController::class, 'generate']],
-            ['POST', '/ai/continue', [\app\frontend\controller\NovelCreationController::class, 'continue']],
-            ['POST', '/ai/rewrite', [\app\frontend\controller\NovelCreationController::class, 'rewrite']],
+            // AI绘画
+            ['POST', '/painting/text2img', [\app\frontend\controller\AiPaintingController::class, 'apiText2img']],
+            ['GET', '/painting/task/{id}/status', [\app\frontend\controller\AiPaintingController::class, 'apiTaskStatus']],
             
             // 存储相关
             ['POST', '/storage/upload', [\app\frontend\controller\StorageController::class, 'upload']],
@@ -84,7 +83,8 @@ return [
     
     // 后台管理路由组
     'admin' => [
-        'prefix' => '/admin',
+        // 使用安装向导 / 环境变量中配置的后台路径，默认 admin
+        'prefix' => '/' . trim((string)get_env('ADMIN_PATH', 'admin'), '/'),
         'middleware' => ['admin', 'auth'],
         'routes' => [
             // 仪表盘
@@ -111,6 +111,7 @@ return [
             ['POST', '/settings/legal', [\app\admin\controller\SystemConfigController::class, 'saveLegalSettings']],
             ['GET', '/settings/home', [\app\admin\controller\SystemConfigController::class, 'homeSettings']],
             ['POST', '/settings/home', [\app\admin\controller\SystemConfigController::class, 'homeSettings']],
+            ['GET', '/system/user-custom-models', [\app\admin\controller\SystemConfigController::class, 'userCustomModels']],
             
             // AI渠道管理 (使用AIResourcesController)
             ['GET', '/ai-channels', [\app\admin\controller\AIResourcesController::class, 'channels']],
@@ -188,7 +189,14 @@ return [
             ['GET', '/user-center', [\app\frontend\controller\UserCenterController::class, 'index']],
             ['GET', '/user-center/profile', [\app\frontend\controller\UserCenterController::class, 'profilePage']],
             ['GET', '/user-center/settings', [\app\frontend\controller\UserCenterController::class, 'settingsPage']],
-            
+            ['GET', '/user-center/api-settings', [\app\frontend\controller\UserCenterController::class, 'apiSettings']],
+            ['POST', '/user-center/api_settings/save_enable_site_model', [\app\frontend\controller\UserCenterController::class, 'saveEnableSiteModel']],
+            ['POST', '/user-center/api_settings/create_custom_model', [\app\frontend\controller\UserCenterController::class, 'createCustomModel']],
+            ['POST', '/user-center/api_settings/check_models', [\app\frontend\controller\UserCenterController::class, 'checkCustomModels']],
+            ['POST', '/user-center/api_settings/update_custom_model/{id}', [\app\frontend\controller\UserCenterController::class, 'updateCustomModel']],
+            ['GET', '/user-center/api_settings/get_custom_model/{id}', [\app\frontend\controller\UserCenterController::class, 'getCustomModel']],
+            ['POST', '/user-center/api_settings/delete_custom_model/{id}', [\app\frontend\controller\UserCenterController::class, 'deleteCustomModel']],
+                        
             // 好友系统
             ['GET', '/friend', [\app\frontend\controller\FriendController::class, 'index']],
             ['GET', '/friend/getFriends', [\app\frontend\controller\FriendController::class, 'getFriends']],
@@ -203,9 +211,11 @@ return [
             ['GET', '/novels/{id}', [\app\frontend\controller\NovelController::class, 'showPage']],
             ['GET', '/novels/{novel_id}/chapters/{chapter_id}', [\app\frontend\controller\NovelController::class, 'chapterPage']],
             
-            // 创作页面
-            ['GET', '/create', [\app\frontend\controller\NovelCreationController::class, 'createPage']],
-            ['GET', '/create/{id}', [\app\frontend\controller\NovelCreationController::class, 'editPage']],
+            // AI绘画页面
+            ['GET', '/painting', [\app\frontend\controller\AiPaintingController::class, 'index']],
+            ['GET', '/painting/img2img', [\app\frontend\controller\AiPaintingController::class, 'img2img']],
+            ['GET', '/painting/edit', [\app\frontend\controller\AiPaintingController::class, 'edit']],
+            ['GET', '/painting/gallery', [\app\frontend\controller\AiPaintingController::class, 'gallery']],
             
             // 排行榜
             ['GET', '/ranking', [\app\frontend\controller\RankingController::class, 'indexPage']],
@@ -226,6 +236,13 @@ return [
             
             // 提示词页面
             ['GET', '/prompts', [\app\frontend\controller\PromptController::class, 'index']],
+            
+            // 智能体页面
+            ['GET', '/agents', [\app\frontend\controller\AgentController::class, 'index']],
+            ['GET', '/agents/{id}', [\app\frontend\controller\AgentController::class, 'show']],
+            ['GET', '/agents/create', [\app\frontend\controller\AgentController::class, 'create']],
+            ['POST', '/agents', [\app\frontend\controller\AgentController::class, 'store']],
+            ['POST', '/agents/use', [\app\frontend\controller\AgentController::class, 'useAgent']],
         ],
     ],
 ];

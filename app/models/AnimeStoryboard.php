@@ -2,6 +2,7 @@
 
 namespace app\models;
 
+use app\services\Ai\OpenAIChannelClient;
 use app\services\Database;
 use PDO;
 
@@ -250,72 +251,29 @@ class AnimeStoryboard
     private static function callAIService(string $prompt, array $params): ?array
     {
         try {
-            $channels = \app\models\AIChannel::all();
-            $channels = array_filter($channels, function($ch) {
-                return ($ch['status'] ?? '') === 'enabled';
-            });
-
-            if (empty($channels)) {
-                return null;
-            }
-
-            $channel = $channels[0];
-            $baseUrl = $channel['base_url'] ?? '';
-            $apiKey = $channel['api_key'] ?? '';
-
-            if (empty($baseUrl) || empty($apiKey)) {
-                return null;
-            }
-
-            $model = 'gpt-3.5-turbo';
-            $modelsText = $channel['models_text'] ?? '';
-            if ($modelsText) {
-                $models = array_filter(array_map('trim', explode("\n", $modelsText)));
-                $model = $models[0] ?? 'gpt-3.5-turbo';
-            }
-
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, rtrim($baseUrl, '/') . '/v1/chat/completions');
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $apiKey
-            ]);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
-                'model' => $model,
-                'messages' => [
-                    ['role' => 'user', 'content' => $prompt]
-                ],
+            $result = OpenAIChannelClient::chat($prompt, [
                 'max_tokens' => 3000,
                 'temperature' => 0.8,
-            ]));
-            curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                'timeout' => 60,
+            ]);
 
-            $response = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-
-            if ($httpCode !== 200) {
+            if (($result['code'] ?? 0) !== 0) {
+                error_log('AI storyboard generation failed: ' . (string)($result['message'] ?? 'unknown error'));
                 return null;
             }
 
-            $data = json_decode($response, true);
-            if (!$data || !isset($data['choices'][0]['message']['content'])) {
+            $content = trim((string)($result['data']['content'] ?? ''));
+            if ($content === '') {
                 return null;
             }
 
-            // 解析AI返回的分镜数据
-            $storyboards = self::parseAIStoryboardResponse($data['choices'][0]['message']['content'], $params);
-            
+            $storyboards = self::parseAIStoryboardResponse($content, $params);
+
             return [
                 'success' => true,
                 'storyboards' => $storyboards,
             ];
-
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             error_log('AI storyboard generation failed: ' . $e->getMessage());
             return null;
         }

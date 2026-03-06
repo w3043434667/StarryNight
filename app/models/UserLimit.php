@@ -3,7 +3,10 @@
 namespace app\models;
 
 use app\services\Database;
+use app\services\AIFreeQuotaService;
 use PDO;
+use app\models\User;
+use app\models\MembershipLevel;
 
 class UserLimit
 {
@@ -16,6 +19,8 @@ class UserLimit
         'max_workflows' => 3,
         'max_folders' => 10,
         'daily_word_limit' => 10000,
+        // 是否固定使用 user_limits.daily_word_limit（VIP 默认随会员等级 quota_json，不固定）
+        'daily_word_limit_override' => 0,
         'monthly_word_limit' => 300000,
         'max_ai_generations_per_day' => 50,
         'max_file_upload_size' => 10, // MB
@@ -31,6 +36,7 @@ class UserLimit
         'max_workflows' => 30,
         'max_folders' => 100,
         'daily_word_limit' => 100000,
+        'daily_word_limit_override' => 0,
         'monthly_word_limit' => 3000000,
         'max_ai_generations_per_day' => 500,
         'max_file_upload_size' => 100, // MB
@@ -39,12 +45,20 @@ class UserLimit
 
     public static function getFreeDefaultLimits(): array
     {
-        return self::$defaultFreeLimits;
+        $limits = self::$defaultFreeLimits;
+        // 允许通过后台系统配置覆盖默认每日免费额度，并应用“最大免费额度”封顶
+        $limits['daily_word_limit'] = AIFreeQuotaService::getFreeDailyDefault();
+        return $limits;
     }
 
     public static function getVipDefaultLimits(): array
     {
-        return self::$defaultVipLimits;
+        // VIP 默认限制使用内置值；每日免费额度会在 getLimitsByUserId() 中按会员等级 quota_json 覆盖
+        $limits = self::$defaultVipLimits;
+        if (isset($limits['daily_word_limit'])) {
+            $limits['daily_word_limit'] = AIFreeQuotaService::normalizeDailyQuota((int)$limits['daily_word_limit']);
+        }
+        return $limits;
     }
 
     /**
@@ -64,16 +78,63 @@ class UserLimit
         $userLimits = $stmt->fetch(PDO::FETCH_ASSOC);
 
         $membership = MembershipPackage::getUserMembership($userId);
-        $defaultLimits = ($membership && empty($membership['is_expired'])) 
-            ? self::$defaultVipLimits 
-            : self::$defaultFreeLimits;
+        $isVip = (bool)($membership && empty($membership['is_expired']));
+        $defaultLimits = $isVip ? self::getVipDefaultLimits() : self::getFreeDefaultLimits();
+
+        // 如果是会员，优先从会员等级 quota_json 获取“每日免费额度”（字符）
+        // quota_json 约定字段：
+        // - ai_daily: 每日AI免费额度（字符）【推荐】
+        // - daily_word_limit: 兼容字段名（同 user_limits.daily_word_limit）
+        $membershipDaily = null;
+        if ($isVip) {
+            try {
+                $user = User::find($userId);
+                $levelId = (int)($user['membership_level_id'] ?? 0);
+                if ($levelId > 0) {
+                    $level = MembershipLevel::find($levelId);
+                    $quotaJson = $level['quota_json'] ?? null;
+                    $quotaArr = null;
+                    if (is_string($quotaJson) && trim($quotaJson) !== '') {
+                        $quotaArr = json_decode($quotaJson, true);
+                    } elseif (is_array($quotaJson)) {
+                        $quotaArr = $quotaJson;
+                    }
+                    if (is_array($quotaArr)) {
+                        $v = null;
+                        if (isset($quotaArr['ai_daily'])) {
+                            $v = (int)$quotaArr['ai_daily'];
+                        } elseif (isset($quotaArr['daily_word_limit'])) {
+                            $v = (int)$quotaArr['daily_word_limit'];
+                        }
+                        if ($v !== null) {
+                            $membershipDaily = AIFreeQuotaService::normalizeDailyQuota($v);
+                            $defaultLimits['daily_word_limit'] = $membershipDaily;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // 忽略：回退到默认 VIP 限制
+            }
+        }
 
         if (!$userLimits) {
             return $defaultLimits;
         }
 
         // Merge user-specific limits with defaults
-        return array_merge($defaultLimits, $userLimits);
+        $merged = array_merge($defaultLimits, $userLimits);
+
+        // VIP：若会员等级配置了额度，且用户未勾选“固定免费额度”，则以会员等级额度为准（覆盖 user_limits.daily_word_limit）
+        $override = (int)($merged['daily_word_limit_override'] ?? 0);
+        if ($isVip && $membershipDaily !== null && $override !== 1) {
+            $merged['daily_word_limit'] = $membershipDaily;
+        }
+
+        // 对每日免费额度做一次封顶（避免历史数据或手工写入超出最大值）
+        if (isset($merged['daily_word_limit'])) {
+            $merged['daily_word_limit'] = AIFreeQuotaService::normalizeDailyQuota((int)$merged['daily_word_limit']);
+        }
+        return $merged;
     }
 
     /**
@@ -96,7 +157,11 @@ class UserLimit
 
         foreach ($columns as $column) {
             if (isset($limits[$column])) {
-                $updateData[$column] = $limits[$column];
+                if ($column === 'daily_word_limit') {
+                    $updateData[$column] = AIFreeQuotaService::normalizeDailyQuota((int)$limits[$column]);
+                } else {
+                    $updateData[$column] = $limits[$column];
+                }
             }
         }
 

@@ -195,13 +195,15 @@ $router->post('/' . $adminPrefix . '/future-features/batch-update', ['app\admin\
 $router->get('/' . $adminPrefix . '/future-features/stats', ['app\admin\controller\FutureFeaturesController', 'getFeatureStats']);
 
 // 后台 AI 资源与配置管理
+// 注意：更具体的路由要放在前面，避免被通用路由拦截
+$router->post('/' . $adminPrefix . '/ai/channels/check-models', ['app\admin\controller\AIResourcesController', 'checkModels']);
 $router->get('/' . $adminPrefix . '/ai/channels', ['app\admin\controller\AIResourcesController', 'channels']);
 $router->post('/' . $adminPrefix . '/ai/channels', ['app\admin\controller\AIResourcesController', 'channels']);
 $router->get('/' . $adminPrefix . '/ai/monitor', ['app\admin\controller\AIResourcesController', 'monitor']);
 $router->get('/' . $adminPrefix . '/ai/model-prices', ['app\admin\controller\AIResourcesController', 'modelPrices']);
 $router->post('/' . $adminPrefix . '/ai/model-prices', ['app\admin\controller\AIResourcesController', 'modelPrices']);
-$router->get('/' . $adminPrefix . '/ai/preset-models', ['app\admin\controller\AIResourcesController', 'presetModels']);
-$router->post('/' . $adminPrefix . '/ai/preset-models', ['app\admin\controller\AIResourcesController', 'presetModels']);
+$router->get('/' . $adminPrefix . '/ai/models', ['app\admin\controller\AIResourcesController', 'models']);
+$router->post('/' . $adminPrefix . '/ai/models', ['app\admin\controller\AIResourcesController', 'models']);
 $router->get('/' . $adminPrefix . '/ai/templates', ['app\admin\controller\AIResourcesController', 'templates']);
 $router->post('/' . $adminPrefix . '/ai/templates', ['app\admin\controller\AIResourcesController', 'templates']);
 $router->get('/' . $adminPrefix . '/ai/agents', ['app\admin\controller\AIResourcesController', 'agents']);
@@ -246,6 +248,10 @@ $router->post('/' . $adminPrefix . '/system/starry-night-engine', ['app\admin\co
 $router->get('/' . $adminPrefix . '/system/starry-night-engine/{id}', ['app\admin\controller\SystemConfigController', 'starryNightEngineConfigEdit']);
 $router->get('/' . $adminPrefix . '/system/home-settings', ['app\admin\controller\SystemConfigController', 'homeSettings']);
 $router->post('/' . $adminPrefix . '/system/home-settings', ['app\admin\controller\SystemConfigController', 'homeSettings']);
+
+// 用户自定义模型 / API 设置
+$router->get('/' . $adminPrefix . '/system/user-custom-models', ['app\admin\controller\SystemConfigController', 'userCustomModels']);
+$router->post('/' . $adminPrefix . '/system/user-custom-models', ['app\admin\controller\SystemConfigController', 'userCustomModels']);
 
 // 后台内容审查
 $router->get('/' . $adminPrefix . '/content-review', ['app\admin\controller\ContentReviewController', 'index']);
@@ -345,6 +351,8 @@ $router->post('/novel_creation/delete-outline', ['app\frontend\controller\NovelC
 $router->get('/novel_creation/character_manager', ['app\frontend\controller\NovelCreationController', 'characterManager']);
 $router->get('/novel_creation/character_generator', ['app\frontend\controller\NovelCreationController', 'characterGenerator']);
 $router->post('/novel_creation/character_generator', ['app\frontend\controller\NovelCreationController', 'doCharacterGenerator']);
+$router->post('/novel_creation/character_generator_stream', ['app\frontend\controller\NovelCreationController', 'streamCharacterGenerator']);
+$router->post('/novel_creation/do_ai_character_generate', ['app\frontend\controller\NovelCreationController', 'doAiCharacterGenerate']);
 $router->post('/novel_creation/save-character', ['app\frontend\controller\NovelCreationController', 'saveCharacter']);
 $router->post('/novel_creation/delete-character', ['app\frontend\controller\NovelCreationController', 'deleteCharacter']);
 $router->get('/novel_creation/character_consistency', ['app\frontend\controller\NovelCreationController', 'characterConsistencyCheck']);
@@ -434,6 +442,14 @@ $router->get('/user_center/starry_night_config', ['app\frontend\controller\UserC
 $router->post('/user_center/save_starry_night_config', ['app\frontend\controller\UserCenterController', 'saveStarryNightConfig']);
 $router->get('/user_center/consistency_config', ['app\frontend\controller\UserCenterController', 'consistencyConfig']);
 $router->post('/user_center/save_consistency_config', ['app\frontend\controller\UserCenterController', 'saveConsistencyConfig']);
+
+// 前端用户中心 - API & 模型设置
+$router->get('/user_center/api_settings', ['app\frontend\controller\UserCenterController', 'apiSettings']);
+$router->post('/user_center/api_settings/save_enable_site_model', ['app\frontend\controller\UserCenterController', 'saveEnableSiteModel']);
+$router->post('/user_center/api_settings/create_custom_model', ['app\frontend\controller\UserCenterController', 'createCustomModel']);
+$router->post('/user_center/api_settings/update_custom_model/{id}', ['app\frontend\controller\UserCenterController', 'updateCustomModel']);
+$router->get('/user_center/api_settings/get_custom_model/{id}', ['app\frontend\controller\UserCenterController', 'getCustomModel']);
+$router->post('/user_center/api_settings/delete_custom_model/{id}', ['app\frontend\controller\UserCenterController', 'deleteCustomModel']);
 
 // 前端好友系统（用于用户中心弹窗与交友页面）
 $router->get('/friend', ['app\frontend\controller\FriendController', 'index']);

@@ -3,6 +3,11 @@
 namespace app\services;
 
 use app\models\AnimeStoryboard;
+use app\models\AnimeProject;
+use app\models\UserTokenBalance;
+use app\models\UserLimit;
+use app\models\UserAIDailyUsage;
+use app\services\Ai\OpenAIChannelClient;
 use app\services\StandardExceptionHandler;
 
 /**
@@ -229,6 +234,9 @@ class StoryboardGeneratorService
     private function generateStoryboardImage(array $part, int $shotNumber, int $sceneNumber): ?string
     {
         try {
+            // 费用预检查：如果免费额度和星夜币都不足，则直接阻止调用上游并抛错
+            $this->assertCanGenerateImage($sceneNumber);
+
             // 构建分镜图提示词
             $prompt = $this->buildStoryboardPrompt($part, $shotNumber, $sceneNumber);
             
@@ -236,6 +244,8 @@ class StoryboardGeneratorService
             $imageUrl = $this->callAIImageGeneration($prompt);
             
             if ($imageUrl) {
+                // 生成成功后进行计费（按张计费，带每日免费额度）
+                $this->billForGeneratedImage($sceneNumber);
                 return $imageUrl;
             }
             
@@ -244,6 +254,150 @@ class StoryboardGeneratorService
         } catch (\Exception $e) {
             error_log("生成分镜图失败: " . $e->getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 预检查：是否有足够的免费额度或星夜币生成一张分镜图
+     * 不修改任何用量/余额，只在不足时抛出异常，阻止对上游的请求
+     */
+    private function assertCanGenerateImage(int $sceneNumber): void
+    {
+        try {
+            $projectId = isset($_REQUEST['project_id']) ? (int)$_REQUEST['project_id'] : 0;
+            if ($projectId <= 0) {
+                return;
+            }
+
+            $project = AnimeProject::getById($projectId);
+            if (!$project || !isset($project['user_id'])) {
+                return;
+            }
+
+            $userId = (int)$project['user_id'];
+            if ($userId <= 0) {
+                return;
+            }
+
+            $today = AIFreeQuotaService::getQuotaDate();
+
+            $limits = UserLimit::getLimitsByUserId($userId);
+            $dailyLimit = (int)($limits['daily_image_limit'] ?? 0);
+
+            $totalImages = 1;
+            $freeImages = 0;
+            $paidImages = $totalImages;
+
+            if ($dailyLimit > 0) {
+                $usage = UserAIDailyUsage::getOrCreate($userId, $today);
+                $used = (int)($usage['free_used_images'] ?? 0);
+                $remaining = max(0, $dailyLimit - $used);
+
+                $freeImages = min($remaining, $totalImages);
+                $paidImages = max(0, $totalImages - $freeImages);
+            }
+
+            $coinsPerImage = (float) get_env('IMAGE_COST_COINS_PER_1', '10');
+            if ($coinsPerImage < 0) {
+                $coinsPerImage = 0;
+            }
+
+            $coinsCost = $paidImages > 0 ? (int)ceil($paidImages * $coinsPerImage) : 0;
+
+            if ($coinsCost > 0 && !UserTokenBalance::hasEnoughTokens($userId, $coinsCost)) {
+                throw new \RuntimeException('免费图片额度和星夜币余额不足，无法生成分镜图，请先充值或升级会员');
+            }
+        } catch (\Throwable $e) {
+            if ($e instanceof \RuntimeException) {
+                throw $e;
+            }
+            // 其他异常不阻断主流程
+            error_log('StoryboardGeneratorService::assertCanGenerateImage error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 为生成的分镜图计费（B 方案：先用免费额度，不足部分扣星夜币）
+     *
+     * 说明：
+     * - 每张图视为 1 个“图片用量单位”
+     * - 免费额度字段：user_limits.daily_image_limit（如存在）
+     * - 用量记录：user_ai_daily_usage.free_used_images / paid_used_images（如存在）
+     * - 扣费账户：UserTokenBalance（星夜币）
+     *
+     * @param int $sceneNumber 用于在无法精确定位项目ID时的简单标记（这里主要用于日志上下文）
+     */
+    private function billForGeneratedImage(int $sceneNumber): void
+    {
+        try {
+            // 通过当前项目 ID 找到所属用户
+            // 这里假设在请求上下文中已经设置了 project_id（在调用 generateFromScript 前）
+            $projectId = isset($_REQUEST['project_id']) ? (int)$_REQUEST['project_id'] : 0;
+            if ($projectId <= 0) {
+                return;
+            }
+
+            $project = AnimeProject::getById($projectId);
+            if (!$project || !isset($project['user_id'])) {
+                return;
+            }
+
+            $userId = (int)$project['user_id'];
+            if ($userId <= 0) {
+                return;
+            }
+
+            $today = AIFreeQuotaService::getQuotaDate();
+
+            // 1. 读取每日免费图片额度
+            $limits = UserLimit::getLimitsByUserId($userId);
+            $dailyLimit = (int)($limits['daily_image_limit'] ?? 0);
+
+            $totalImages = 1; // 本次生成 1 张分镜图
+            $freeImages = 0;
+            $paidImages = $totalImages;
+
+            if ($dailyLimit > 0) {
+                $usage = UserAIDailyUsage::getOrCreate($userId, $today);
+                $used = (int)($usage['free_used_images'] ?? 0);
+                $remaining = max(0, $dailyLimit - $used);
+
+                $freeImages = min($remaining, $totalImages);
+                $paidImages = max(0, $totalImages - $freeImages);
+            }
+
+            // 2. 计算付费部分的星夜币消耗
+            $coinsCost = 0;
+            if ($paidImages > 0) {
+                $coinsPerImage = (float) get_env('IMAGE_COST_COINS_PER_1', '10'); // 默认每张 10 星夜币
+                if ($coinsPerImage < 0) {
+                    $coinsPerImage = 0;
+                }
+                $coinsCost = (int)ceil($paidImages * $coinsPerImage);
+            }
+
+            // 3. 先记录免费/付费用量（如果相关列存在）
+            UserAIDailyUsage::addImageUsage($userId, $today, $freeImages, $paidImages);
+
+            // 4. 对付费部分扣除星夜币
+            if ($coinsCost > 0) {
+                $ok = UserTokenBalance::consumeTokens(
+                    $userId,
+                    $coinsCost,
+                    'image_generation',
+                    'AI 分镜图生成消耗',
+                    $projectId,
+                    'storyboard'
+                );
+
+                if (!$ok) {
+                    // 星夜币不足时，这里暂不回滚图片生成，只记录日志，交由上层业务决定是否限制继续生成
+                    error_log("Storyboard image billing failed for user {$userId}, scene {$sceneNumber}, cost {$coinsCost}");
+                }
+            }
+        } catch (\Throwable $e) {
+            // 计费异常不影响主流程，但需要记录
+            error_log('StoryboardGeneratorService::billForGeneratedImage error: ' . $e->getMessage());
         }
     }
     
@@ -291,61 +445,24 @@ class StoryboardGeneratorService
     private function callAIImageGeneration(string $prompt): ?string
     {
         try {
-            // 获取AI通道配置（优先使用图像生成通道）
-            $channels = \app\models\AIChannel::all();
-            $channels = array_filter($channels, function($ch) {
-                return ($ch['status'] ?? '') === 'enabled';
-            });
-            
-            if (empty($channels)) {
-                return null;
-            }
-            
-            $channel = $channels[0];
-            $baseUrl = $channel['base_url'] ?? '';
-            $apiKey = $channel['api_key'] ?? '';
-            
-            if (empty($baseUrl) || empty($apiKey)) {
-                return null;
-            }
-            
-            // 尝试使用OpenAI DALL-E API
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, rtrim($baseUrl, '/') . '/v1/images/generations');
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $apiKey
-            ]);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+            $result = OpenAIChannelClient::generateImage($prompt, [
                 'model' => 'dall-e-3',
-                'prompt' => $prompt,
                 'n' => 1,
                 'size' => '1024x1024',
                 'quality' => 'standard',
-            ]));
-            curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-            
-            $response = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $error = curl_error($ch);
-            curl_close($ch);
-            
-            if ($error || $httpCode !== 200) {
-                error_log("AI图像生成API调用失败: HTTP {$httpCode}, Error: {$error}");
+                'timeout' => 60,
+            ]);
+
+            if (($result['code'] ?? null) !== 0) {
+                error_log('AI图像生成失败: ' . ($result['message'] ?? 'AI 请求失败'));
                 return null;
             }
-            
-            $data = json_decode($response, true);
-            if (!$data || !isset($data['data'][0]['url'])) {
+
+            $imageUrl = $result['data']['url'] ?? null;
+            if (!is_string($imageUrl) || $imageUrl === '') {
                 return null;
             }
-            
-            // 下载图片并保存到本地
-            $imageUrl = $data['data'][0]['url'];
+
             $localPath = $this->downloadAndSaveImage($imageUrl);
             
             return $localPath ?: $imageUrl;

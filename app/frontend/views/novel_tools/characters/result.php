@@ -11,7 +11,7 @@ use app\config\FrontendConfig;
 $themeManager = new ThemeManager();
 $activeThemeId = $themeManager->getActiveThemeId('web') ?? FrontendConfig::THEME_DEFAULT;
 $themeBasePath = FrontendConfig::getThemePath($activeThemeId);
-$cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_CSS . '/pages/novel-creation.css');
+$cssPath = FrontendConfig::getThemeCssUrl('pages/novel-creation.css', $activeThemeId);
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -43,7 +43,7 @@ $cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_
                 <h3 class="card-title">💾 保存到角色库</h3>
             </div>
             <div class="card-body">
-                <form action="/novel_creation/save_character" method="post" id="saveCharacterForm">
+                <form action="/novel_creation/save-character" method="post" id="saveCharacterForm">
                     <input type="hidden" name="novel_id" value="<?= $params['novel_id'] ?? 0 ?>">
                     <input type="hidden" name="character_data" value="<?= htmlspecialchars(json_encode($result['character'])) ?>">
                     

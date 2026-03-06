@@ -74,16 +74,135 @@ class SystemConfigController extends BaseController
         ]);
     }
 
+    // ---------- 用户自定义模型 / API 设置 ----------
+    public function userCustomModels()
+    {
+        $keys = [
+            'enable_user_custom_models',
+            'user_custom_models_vip_only',
+        ];
+        $values = Setting::getMany($keys);
+        $settings = [];
+        foreach ($keys as $k) $settings[$k] = $values[$k] ?? null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $enable = !empty($_POST['enable_user_custom_models']) ? '1' : '0';
+            $vipOnly = !empty($_POST['user_custom_models_vip_only']) ? '1' : '0';
+
+            Setting::set('enable_user_custom_models', $enable);
+            Setting::set('user_custom_models_vip_only', $vipOnly);
+
+            $adminId = $_SESSION['admin_user_id'] ?? null;
+            if ($this->tableExists('admin_operation_logs')) {
+                AdminLog::operationLog(
+                    $adminId ? (int)$adminId : null,
+                    'system.user_custom_models',
+                    'save',
+                    json_encode([
+                        'enable_user_custom_models' => $enable,
+                        'user_custom_models_vip_only' => $vipOnly,
+                    ], JSON_UNESCAPED_UNICODE),
+                    'success'
+                );
+            }
+
+            header('Location: /' . trim((string)get_env('ADMIN_PATH', 'admin'), '/') . '/system/user-custom-models');
+            exit;
+        }
+
+        $this->render('user_custom_models', [
+            'title' => '用户自定义模型 / API 设置',
+            'currentPage' => 'system-user-custom-models',
+            'settings' => $settings,
+        ]);
+    }
+
     // ---------- 注册设置 ----------
     public function registerSettings()
     {
-        $keys = ['register_email_enabled', 'register_phone_enabled', 'register_default_method', 'register_code_expire_minutes'];
+        $keys = [
+            'register_email_enabled',
+            'register_phone_enabled',
+            'register_default_method',
+            'register_code_expire_minutes',
+            'register_invite_enabled',
+            // AI 免费额度相关（注册赠送/最大值/刷新时间）
+            'register_gift_daily_word_limit',
+            'ai_free_daily_word_limit_default',
+            'ai_free_daily_word_limit_max',
+            'ai_free_quota_reset_time',
+            // 邀请码注册双方奖励相关
+            'invite_register_invitee_daily_word_limit',
+            'invite_register_inviter_daily_word_limit_per_invitee',
+            // 邀请码注册双方奖励（星夜币）- 需要单独开启
+            'invite_register_coin_enabled',
+            'invite_register_invitee_coin_amount',
+            'invite_register_inviter_coin_amount_per_invitee',
+        ];
         $values = Setting::getMany($keys);
         $data = [];
         foreach ($keys as $k) $data[$k] = $values[$k] ?? '';
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            foreach ($keys as $k) {
+            // 先处理“最大免费额度”，让 default/gift 能基于它做封顶
+            $postedMax = null;
+            if (array_key_exists('ai_free_daily_word_limit_max', $_POST)) {
+                $postedMax = max(0, (int)($_POST['ai_free_daily_word_limit_max'] ?? 0));
+                Setting::set('ai_free_daily_word_limit_max', (string)$postedMax);
+            }
+            $effectiveMax = $postedMax !== null ? $postedMax : (int)(Setting::get('ai_free_daily_word_limit_max', 100000) ?? 100000);
+            $effectiveMax = max(0, $effectiveMax);
+
+            // 处理默认每日免费额度（全局）
+            if (array_key_exists('ai_free_daily_word_limit_default', $_POST)) {
+                $def = max(0, (int)($_POST['ai_free_daily_word_limit_default'] ?? 0));
+                $def = min($def, $effectiveMax);
+                Setting::set('ai_free_daily_word_limit_default', (string)$def);
+            }
+
+            // 处理注册赠送每日免费额度（新用户）
+            if (array_key_exists('register_gift_daily_word_limit', $_POST)) {
+                $gift = max(0, (int)($_POST['register_gift_daily_word_limit'] ?? 0));
+                $gift = min($gift, $effectiveMax);
+                Setting::set('register_gift_daily_word_limit', (string)$gift);
+            }
+
+            // 处理“使用邀请码注册”相关免费额度（被邀请人 / 邀请人）
+            if (array_key_exists('invite_register_invitee_daily_word_limit', $_POST)) {
+                $inviteeGift = max(0, (int)($_POST['invite_register_invitee_daily_word_limit'] ?? 0));
+                $inviteeGift = min($inviteeGift, $effectiveMax);
+                Setting::set('invite_register_invitee_daily_word_limit', (string)$inviteeGift);
+            }
+            if (array_key_exists('invite_register_inviter_daily_word_limit_per_invitee', $_POST)) {
+                $inviterGift = max(0, (int)($_POST['invite_register_inviter_daily_word_limit_per_invitee'] ?? 0));
+                $inviterGift = min($inviterGift, $effectiveMax);
+                Setting::set('invite_register_inviter_daily_word_limit_per_invitee', (string)$inviterGift);
+            }
+
+            // 处理“使用邀请码注册”相关星夜币奖励（需要单独开启）
+            // - invite_register_coin_enabled: 复选框，不存在则视为关闭
+            $coinEnabled = isset($_POST['invite_register_coin_enabled']) && (string)$_POST['invite_register_coin_enabled'] === '1' ? '1' : '0';
+            Setting::set('invite_register_coin_enabled', $coinEnabled);
+            if (array_key_exists('invite_register_invitee_coin_amount', $_POST)) {
+                $v = max(0, (int)($_POST['invite_register_invitee_coin_amount'] ?? 0));
+                Setting::set('invite_register_invitee_coin_amount', (string)$v);
+            }
+            if (array_key_exists('invite_register_inviter_coin_amount_per_invitee', $_POST)) {
+                $v = max(0, (int)($_POST['invite_register_inviter_coin_amount_per_invitee'] ?? 0));
+                Setting::set('invite_register_inviter_coin_amount_per_invitee', (string)$v);
+            }
+
+            // 处理免费额度刷新时间（HH:MM）
+            if (array_key_exists('ai_free_quota_reset_time', $_POST)) {
+                $t = trim((string)($_POST['ai_free_quota_reset_time'] ?? ''));
+                if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) {
+                    $t = '00:00';
+                }
+                Setting::set('ai_free_quota_reset_time', $t);
+            }
+
+            // 处理原有注册设置
+            foreach (['register_email_enabled', 'register_phone_enabled', 'register_default_method', 'register_code_expire_minutes', 'register_invite_enabled'] as $k) {
                 if (!array_key_exists($k, $_POST)) {
                     continue;
                 }
@@ -97,6 +216,9 @@ class SystemConfigController extends BaseController
                         $minutes = 60;
                     }
                     $val = (string)$minutes;
+                } elseif ($k === 'register_invite_enabled') {
+                    // 复选框：不存在则视为关闭
+                    $val = $val === '1' ? '1' : '0';
                 }
                 Setting::set($k, $val);
             }
@@ -112,6 +234,42 @@ class SystemConfigController extends BaseController
             }
             header('Location: /' . trim((string)get_env('ADMIN_PATH', 'admin'), '/') . '/system/register-settings');
             exit;
+        }
+
+        // 默认值回填（用于首次打开页面时展示）
+        if ($data['ai_free_daily_word_limit_max'] === '' || $data['ai_free_daily_word_limit_max'] === null) {
+            $data['ai_free_daily_word_limit_max'] = '100000';
+        }
+        if ($data['ai_free_daily_word_limit_default'] === '' || $data['ai_free_daily_word_limit_default'] === null) {
+            $data['ai_free_daily_word_limit_default'] = '10000';
+        }
+        if ($data['register_gift_daily_word_limit'] === '' || $data['register_gift_daily_word_limit'] === null) {
+            $data['register_gift_daily_word_limit'] = $data['ai_free_daily_word_limit_default'];
+        }
+        if ($data['ai_free_quota_reset_time'] === '' || $data['ai_free_quota_reset_time'] === null) {
+            $data['ai_free_quota_reset_time'] = '00:00';
+        }
+        if ($data['invite_register_invitee_daily_word_limit'] === '' || $data['invite_register_invitee_daily_word_limit'] === null) {
+            // 默认不额外赠送，通过邀请码注册时如需开启，可在后台单独配置
+            $data['invite_register_invitee_daily_word_limit'] = '0';
+        }
+        if ($data['invite_register_inviter_daily_word_limit_per_invitee'] === '' || $data['invite_register_inviter_daily_word_limit_per_invitee'] === null) {
+            // 默认不对邀请人赠送免费额度，仅通过配置开启
+            $data['invite_register_inviter_daily_word_limit_per_invitee'] = '0';
+        }
+        if ($data['invite_register_coin_enabled'] === '' || $data['invite_register_coin_enabled'] === null) {
+            // 默认关闭：星夜币奖励需要单独开启
+            $data['invite_register_coin_enabled'] = '0';
+        }
+        if ($data['invite_register_invitee_coin_amount'] === '' || $data['invite_register_invitee_coin_amount'] === null) {
+            $data['invite_register_invitee_coin_amount'] = '0';
+        }
+        if ($data['invite_register_inviter_coin_amount_per_invitee'] === '' || $data['invite_register_inviter_coin_amount_per_invitee'] === null) {
+            $data['invite_register_inviter_coin_amount_per_invitee'] = '0';
+        }
+        if ($data['register_invite_enabled'] === '' || $data['register_invite_enabled'] === null) {
+            // 默认开启邀请码 / 邀请链接模块，便于拉新
+            $data['register_invite_enabled'] = '1';
         }
 
         $this->render('register_settings', [

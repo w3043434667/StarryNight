@@ -4,6 +4,7 @@ $assetVersion = asset_version('/static/admin/css/style.css');
 // 为专用页面样式单独生成版本号，避免浏览器缓存问题
 $crmCssVersion = asset_version('/static/admin/css/crm-users.css');
 $modalCssVersion = asset_version('/static/admin/css/modal.css');
+$aiResourcesCssVersion = asset_version('/static/admin/css/ai-resources.css');
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -23,15 +24,14 @@ $modalCssVersion = asset_version('/static/admin/css/modal.css');
     <link rel="stylesheet" href="/static/admin/css/content-review.css?v=<?= $contentReviewCssVersion ?>">
     <?php endif; ?>
     <?php if (strpos((string)$currentPage, 'ai-') === 0): ?>
-    <link rel="stylesheet" href="/static/admin/css/ai-resources.css?v=<?= $assetVersion ?>">
+    <link rel="stylesheet" href="/static/admin/css/ai-resources.css?v=<?= $aiResourcesCssVersion ?>">
     <?php endif; ?>
     <?php if ($currentPage === 'future-features'): ?>
     <link rel="stylesheet" href="/static/admin/css/future-features.css?v=<?= $assetVersion ?>">
     <?php endif; ?>
-    <?php if ($currentPage === 'crm-users'): ?>
-    <!-- CRM 用户管理专用样式 -->
+    <?php if ($currentPage === 'crm-users' || strpos((string)$currentPage, 'ai-') === 0): ?>
+    <!-- CRM V2 样式：复用到 AI 相关页面，保证与用户管理一致的 UI 体验 -->
     <link rel="stylesheet" href="/static/admin/css/crm-users.css?v=<?= $crmCssVersion ?>">
-    <!-- 弹窗组件样式 -->
     <link rel="stylesheet" href="/static/admin/css/modal.css?v=<?= $modalCssVersion ?>">
     <?php endif; ?>
     <?php if ($currentPage === 'dashboard' || $currentPage === 'operations' || strpos((string)$currentPage, 'content-review') === 0 || strpos((string)$currentPage, 'finance') === 0 || strpos((string)$currentPage, 'system') === 0 || strpos((string)$currentPage, 'notice') === 0 || strpos((string)$currentPage, 'feedback') === 0 || strpos((string)$currentPage, 'announcement') === 0 || strpos((string)$currentPage, 'consistency') === 0): ?>
@@ -167,6 +167,20 @@ $modalCssVersion = asset_version('/static/admin/css/modal.css');
     <?php if ($currentPage === 'crm-users'): ?>
     <script src="/static/admin/js/modal.js?v=<?= time() ?>" defer></script>
     <script src="/static/admin/js/crm-users.js?v=<?= time() ?>" defer></script>
+    <?php endif; ?>
+
+    <?php if (strpos((string)$currentPage, 'ai-') === 0): ?>
+    <script>
+        // 全局兜底：确保所有 AI 配置页面里的 .ai-modal-overlay 都挂在 body 下，避免被父容器裁剪或遮挡
+        document.addEventListener('DOMContentLoaded', function () {
+            var overlays = document.querySelectorAll('.ai-modal-overlay');
+            overlays.forEach(function (overlay) {
+                if (overlay && overlay.parentNode !== document.body) {
+                    document.body.appendChild(overlay);
+                }
+            });
+        });
+    </script>
     <?php endif; ?>
     
     <!-- Service Worker Registration -->

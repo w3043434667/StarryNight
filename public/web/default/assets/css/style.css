@@ -3,6 +3,7 @@
  * 与后台管理保持一致的设计语言
  */
 
+@import url('base.css');
 @import url('layout.css');
 
 /* ===== CSS 变量 ===== */
@@ -1476,6 +1477,34 @@ a:hover {
     justify-content: center;
     text-align: center;
     gap: 0;
+}
+
+/* 统一下拉选择框样式（复用下拉菜单的视觉风格） */
+.uc-select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.55);
+    background: rgba(15, 23, 42, 0.75);
+    color: #ffffff;
+    font-size: 0.9rem;
+    box-shadow:
+        0 10px 28px rgba(15, 23, 42, 0.7),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+}
+
+.uc-select:focus {
+    outline: 2px solid rgba(59, 130, 246, 0.7);
+    outline-offset: 1px;
+    border-color: rgba(59, 130, 246, 0.8);
+}
+
+.uc-select option {
+    color: #111827;
 }
 
 /* ===== 内容区域 ===== */

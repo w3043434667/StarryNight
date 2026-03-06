@@ -3,6 +3,10 @@
 namespace app\services;
 
 use app\models\AnimeAnimation;
+use app\models\AnimeProject;
+use app\models\UserTokenBalance;
+use app\models\UserLimit;
+use app\models\UserAIDailyUsage;
 use app\services\StandardExceptionHandler;
 
 /**
@@ -33,6 +37,9 @@ class AnimationRenderService
             if (!$animation) {
                 throw new \InvalidArgumentException('动画不存在');
             }
+
+            // 在开始渲染前预检查额度与余额，避免余额不足时仍然占用渲染资源
+            $this->assertCanRenderVideo($animation, (int)$parameters['animation_id']);
             
             // 更新状态为处理中
             AnimeAnimation::updateStatus($parameters['animation_id'], 'processing');
@@ -55,6 +62,9 @@ class AnimationRenderService
                     'quality_score' => $renderResult['quality_score'] ?? null,
                     'status' => 'completed',
                 ]);
+
+                // 成功后计费：B 方案（先用视频免费额度，不足的按秒扣星夜币）
+                $this->billForVideoRender($animation, $renderResult, (int)$parameters['animation_id']);
                 
                 return [
                     'success' => true,
@@ -72,6 +82,153 @@ class AnimationRenderService
                 AnimeAnimation::updateStatus($parameters['animation_id'], 'failed', $e->getMessage());
             }
             return StandardExceptionHandler::handle($e, '动画渲染');
+        }
+    }
+
+    /**
+     * 预检查：是否有足够的免费视频额度或星夜币完成本次动画渲染
+     * 按动画设定的时长估算成本；不足则直接抛错，阻止渲染任务启动
+     */
+    private function assertCanRenderVideo(array $animation, int $animationId): void
+    {
+        try {
+            $projectId = (int)($animation['project_id'] ?? 0);
+            if ($projectId <= 0) {
+                return;
+            }
+
+            $project = AnimeProject::getById($projectId);
+            if (!$project || !isset($project['user_id'])) {
+                return;
+            }
+
+            $userId = (int)$project['user_id'];
+            if ($userId <= 0) {
+                return;
+            }
+
+            $today = AIFreeQuotaService::getQuotaDate();
+
+            // 使用动画配置中的时长作为预估渲染时长（秒）
+            $estimatedSeconds = (int)ceil((float)($animation['duration'] ?? 0));
+            if ($estimatedSeconds <= 0) {
+                // 若未配置时长，给一个保守的默认值，例如 60 秒
+                $estimatedSeconds = 60;
+            }
+
+            $limits = UserLimit::getLimitsByUserId($userId);
+            $dailyLimit = (int)($limits['daily_video_seconds_limit'] ?? 0);
+
+            $freeSeconds = 0;
+            $paidSeconds = $estimatedSeconds;
+
+            if ($dailyLimit > 0) {
+                $usage = UserAIDailyUsage::getOrCreate($userId, $today);
+                $used = (int)($usage['free_used_video_seconds'] ?? 0);
+                $remaining = max(0, $dailyLimit - $used);
+
+                $freeSeconds = min($remaining, $estimatedSeconds);
+                $paidSeconds = max(0, $estimatedSeconds - $freeSeconds);
+            }
+
+            $coinsPerSecond = (float) get_env('VIDEO_COST_COINS_PER_SECOND', '0.5');
+            if ($coinsPerSecond < 0) {
+                $coinsPerSecond = 0;
+            }
+
+            $coinsCost = $paidSeconds > 0 ? (int)ceil($paidSeconds * $coinsPerSecond) : 0;
+
+            if ($coinsCost > 0 && !UserTokenBalance::hasEnoughTokens($userId, $coinsCost)) {
+                throw new \RuntimeException('免费视频额度和星夜币余额不足，无法开始本次动画渲染，请先充值或调整配置');
+            }
+        } catch (\Throwable $e) {
+            if ($e instanceof \RuntimeException) {
+                throw $e;
+            }
+            error_log('AnimationRenderService::assertCanRenderVideo error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 为动画渲染计费（B 方案：先用免视频渲染额度，不足部分按秒扣星夜币）
+     *
+     * @param array $animation AnimeAnimation::getById 返回的数据
+     * @param array $renderResult renderWithEngine 返回的数据
+     * @param int   $animationId 动画ID
+     */
+    private function billForVideoRender(array $animation, array $renderResult, int $animationId): void
+    {
+        try {
+            $projectId = (int)($animation['project_id'] ?? 0);
+            if ($projectId <= 0) {
+                return;
+            }
+
+            $project = AnimeProject::getById($projectId);
+            if (!$project || !isset($project['user_id'])) {
+                return;
+            }
+
+            $userId = (int)$project['user_id'];
+            if ($userId <= 0) {
+                return;
+            }
+
+            $today = AIFreeQuotaService::getQuotaDate();
+
+            // 渲染时长（秒），向上取整
+            $renderSeconds = (int)ceil((float)($renderResult['render_time'] ?? 0));
+            if ($renderSeconds <= 0) {
+                return;
+            }
+
+            // 1. 读取每日免费视频额度（按秒）
+            $limits = UserLimit::getLimitsByUserId($userId);
+            $dailyLimit = (int)($limits['daily_video_seconds_limit'] ?? 0);
+
+            $freeSeconds = 0;
+            $paidSeconds = $renderSeconds;
+
+            if ($dailyLimit > 0) {
+                $usage = UserAIDailyUsage::getOrCreate($userId, $today);
+                $used = (int)($usage['free_used_video_seconds'] ?? 0);
+                $remaining = max(0, $dailyLimit - $used);
+
+                $freeSeconds = min($remaining, $renderSeconds);
+                $paidSeconds = max(0, $renderSeconds - $freeSeconds);
+            }
+
+            // 2. 计算付费部分的星夜币消耗
+            $coinsCost = 0;
+            if ($paidSeconds > 0) {
+                $coinsPerSecond = (float) get_env('VIDEO_COST_COINS_PER_SECOND', '0.5'); // 默认每秒 0.5 星夜币
+                if ($coinsPerSecond < 0) {
+                    $coinsPerSecond = 0;
+                }
+                $coinsCost = (int)ceil($paidSeconds * $coinsPerSecond);
+            }
+
+            // 3. 记录免费/付费用量（如果相关列存在）
+            UserAIDailyUsage::addVideoUsage($userId, $today, $freeSeconds, $paidSeconds);
+
+            // 4. 对付费部分扣除星夜币
+            if ($coinsCost > 0) {
+                $ok = UserTokenBalance::consumeTokens(
+                    $userId,
+                    $coinsCost,
+                    'video_render',
+                    '动画渲染消耗',
+                    $animationId,
+                    'animation'
+                );
+
+                if (!$ok) {
+                    // 星夜币不足：记录日志；是否阻止后续渲染由业务层控制
+                    error_log("AnimationRenderService billing failed for user {$userId}, animation {$animationId}, cost {$coinsCost}");
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('AnimationRenderService::billForVideoRender error: ' . $e->getMessage());
         }
     }
     

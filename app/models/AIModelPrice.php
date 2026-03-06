@@ -7,6 +7,19 @@ use PDO;
 
 class AIModelPrice
 {
+    public static function getActivePriceByChannelAndModel(int $channelId, string $modelName): ?array
+    {
+        $pdo = Database::pdo();
+        $prefix = Database::prefix();
+        $stmt = $pdo->prepare("SELECT * FROM `{$prefix}ai_model_prices` WHERE channel_id = :channel_id AND model_name = :model_name AND is_active = 1 LIMIT 1");
+        $stmt->execute([
+            ':channel_id' => $channelId,
+            ':model_name' => $modelName,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
     public static function find(int $id): ?array
     {
         $pdo = Database::pdo();

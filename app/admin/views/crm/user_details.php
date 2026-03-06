@@ -808,6 +808,23 @@
     font-size: 0.875rem;
 }
 
+/* 在弹窗中显示用户详情时，内容区域铺满弹窗可视宽度 */
+.modal-body .user-detail-page {
+    max-width: 100%;
+    padding: 20px 20px 16px;
+}
+
+/* 弹窗中的顶部操作按钮（调整余额 / 编辑用户）再单独缩小一点，避免显得过大 */
+.modal-body .user-detail-actions .crm-btn-v2 {
+    padding: 6px 14px;
+    font-size: 0.8rem;
+}
+
+.modal-body .user-detail-actions .crm-btn-v2 svg {
+    width: 14px;
+    height: 14px;
+}
+
 /* 响应式设计 */
 @media (max-width: 1024px) {
     .user-detail-grid {

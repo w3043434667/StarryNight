@@ -5,11 +5,26 @@
 
 <?php require __DIR__ . '/_nav.php'; ?>
 
-<div class="dashboard-card">
-    <div class="dashboard-card-header">
-        <div class="dashboard-card-title">通用智能体管理</div>
+<div class="crm-page-v2" data-page-type="ai-agents">
+    <div class="crm-header-v2">
+        <div class="crm-header-main">
+            <div class="crm-title-group">
+                <div class="crm-title-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="7" r="3" />
+                        <path d="M5 21a7 7 0 0 1 14 0" />
+                    </svg>
+                </div>
+                <div class="crm-title-content">
+                    <h1 class="crm-page-title">智能体配置</h1>
+                    <p class="crm-page-desc">配置不同角色的 AI 智能体、能力与提示词，供前台一键调用</p>
+                </div>
+            </div>
+        </div>
     </div>
-    <div class="dashboard-card-body">
+
+    <div class="dashboard-card">
+        <div class="dashboard-card-body">
         <form method="POST" action="">
             <input type="hidden" name="action" value="save">
             <input type="hidden" name="id" value="<?= (int)($edit['id'] ?? 0) ?>">
@@ -78,14 +93,14 @@
                 </div>
             </div>
         </form>
+        </div>
     </div>
-</div>
 
-<div class="dashboard-card" style="margin-top:16px;">
-    <div class="dashboard-card-header">
-        <div class="dashboard-card-title">智能体列表</div>
-    </div>
-    <div class="dashboard-card-body">
+    <div class="dashboard-card" style="margin-top:16px;">
+        <div class="dashboard-card-header">
+            <div class="dashboard-card-title">智能体列表</div>
+        </div>
+        <div class="dashboard-card-body">
         <div class="table-responsive">
             <table class="table">
                 <thead>
@@ -124,6 +139,7 @@
                 <?php endif; ?>
                 </tbody>
             </table>
+        </div>
         </div>
     </div>
 </div>

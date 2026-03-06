@@ -177,5 +177,25 @@ class FriendRequest
             return ['ok' => false, 'message' => '处理失败（可能未执行好友系统迁移 022）'];
         }
     }
+
+    /**
+     * 检查是否有待处理的好友请求
+     */
+    public static function hasPendingRequest(int $fromId, int $toId): bool
+    {
+        $pdo = Database::pdo();
+        $prefix = Database::prefix();
+
+        try {
+            $sql = "SELECT COUNT(*) FROM `{$prefix}friend_requests` 
+                    WHERE requester_id = :from AND receiver_id = :to AND status = 'pending'";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([':from' => $fromId, ':to' => $toId]);
+            return (int)$stmt->fetchColumn() > 0;
+        } catch (\Throwable $e) {
+            error_log('FriendRequest::hasPendingRequest error: ' . $e->getMessage());
+            return false;
+        }
+    }
 }
 

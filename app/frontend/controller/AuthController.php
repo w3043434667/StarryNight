@@ -6,6 +6,10 @@ use app\services\Database;
 use app\services\ThemeManager;
 use app\services\PluginManager;
 use app\models\Setting;
+use app\models\User;
+use app\models\UserInvitation;
+use app\models\UserLimit;
+use app\services\AIFreeQuotaService;
 use Core\Exceptions\ErrorCode;
 use Core\Events\Events;
 
@@ -806,18 +810,27 @@ class AuthController
             $registerEmailEnabled = Setting::get('register_email_enabled');
             $registerPhoneEnabled = Setting::get('register_phone_enabled');
             $registerDefaultMethod = Setting::get('register_default_method');
+            $registerInviteEnabled = Setting::get('register_invite_enabled');
         } catch (\Exception $e) {
             $siteName = (string) get_env('APP_NAME', '');
             $siteLogo = '';
             $registerEmailEnabled = '1';
             $registerPhoneEnabled = '1';
             $registerDefaultMethod = 'email';
+            $registerInviteEnabled = '1';
         }
         
         // 默认值处理
         if ($registerEmailEnabled === null || $registerEmailEnabled === '') $registerEmailEnabled = '1';
         if ($registerPhoneEnabled === null || $registerPhoneEnabled === '') $registerPhoneEnabled = '1';
         if ($registerDefaultMethod === null || $registerDefaultMethod === '') $registerDefaultMethod = 'email';
+        if ($registerInviteEnabled === null || $registerInviteEnabled === '') $registerInviteEnabled = '1';
+        
+        // 如果是通过邀请链接进入注册页（例如 /register?inv=XXXX），尝试从 URL 中读取初始邀请码
+        $inviteCodeFromLink = '';
+        if (isset($_GET['inv'])) {
+            $inviteCodeFromLink = trim((string)$_GET['inv']);
+        }
         
         $action = '/register';
         
@@ -835,6 +848,7 @@ class AuthController
             '10' => '请填写手机号',
             '11' => '安全验证失败，请重新完成验证码',
             '12' => '昵称已存在，请更换其他昵称',
+            '13' => '邀请码无效或已过期',
         ];
         $error = isset($_GET['error']) && isset($messages[$_GET['error']]) ? $messages[$_GET['error']] : '';
         $success = isset($_GET['success']) ? '注册成功！请登录' : '';
@@ -866,6 +880,8 @@ class AuthController
                 'register_email_enabled' => $registerEmailEnabled,
                 'register_phone_enabled' => $registerPhoneEnabled,
                 'register_default_method' => $registerDefaultMethod,
+                'register_invite_enabled' => $registerInviteEnabled,
+                'invite_code' => $inviteCodeFromLink,
             ]);
 
             // 获取主题基础路径（与 loginForm 保持一致，确保 auth 页引用到正确的主题静态资源）
@@ -898,6 +914,11 @@ class AuthController
             $success = $success;
             $captcha_html = $captchaHtml;
             $title = $siteName . ' - 用户注册';
+            $register_email_enabled = $registerEmailEnabled;
+            $register_phone_enabled = $registerPhoneEnabled;
+            $register_default_method = $registerDefaultMethod;
+            $register_invite_enabled = $registerInviteEnabled;
+            $invite_code = $inviteCodeFromLink;
             require __DIR__ . '/../views/register.php';
             $content = ob_get_clean();
             echo $content;
@@ -910,14 +931,17 @@ class AuthController
         try {
             $registerEmailEnabled = Setting::get('register_email_enabled');
             $registerPhoneEnabled = Setting::get('register_phone_enabled');
+            $registerInviteEnabled = Setting::get('register_invite_enabled');
         } catch (\Exception $e) {
             $registerEmailEnabled = '1';
             $registerPhoneEnabled = '1';
+            $registerInviteEnabled = '1';
         }
         
         // 默认值处理
         if ($registerEmailEnabled === null || $registerEmailEnabled === '') $registerEmailEnabled = '1';
         if ($registerPhoneEnabled === null || $registerPhoneEnabled === '') $registerPhoneEnabled = '1';
+        if ($registerInviteEnabled === null || $registerInviteEnabled === '') $registerInviteEnabled = '1';
         
         $registerMethod = $_POST['register_method'] ?? 'email';
         $username = $_POST['username'] ?? '';
@@ -926,6 +950,15 @@ class AuthController
         $password = $_POST['password'] ?? '';
         $passwordConfirm = $_POST['password_confirm'] ?? '';
         $verifyCode = trim((string)($_POST['verify_code'] ?? ''));
+        // 邀请码 / 邀请链接：优先表单字段，其次 URL 参数（通过邀请链接直接打开注册页）
+        $inviteCode = trim((string)($_POST['invite_code'] ?? ''));
+        if ($inviteCode === '' && isset($_GET['inv'])) {
+            $inviteCode = trim((string)$_GET['inv']);
+        }
+        // 若后台关闭邀请码注册模块，则忽略邀请码参数
+        if ((string)$registerInviteEnabled !== '1') {
+            $inviteCode = '';
+        }
 
         // 验证必填字段
         if (empty($username) || empty($password)) {
@@ -1028,12 +1061,30 @@ class AuthController
 
         try {
             $pdo = Database::pdo();
-            $table = Database::prefix() . 'users';
+            $prefix = Database::prefix();
+            $table = $prefix . 'users';
+
+            // 开启事务：确保“创建用户 + 消费邀请码 + 发放奖励”原子化
+            $pdo->beginTransaction();
+
+            // 若填写邀请码：在事务中锁定邀请码记录，避免并发复用
+            $invitation = null;
+            if ($inviteCode !== '') {
+                $stmt = $pdo->prepare("SELECT * FROM `{$prefix}user_invitations` WHERE invite_code = :code AND status = 'pending' AND (expires_at IS NULL OR expires_at > NOW()) FOR UPDATE");
+                $stmt->execute([':code' => $inviteCode]);
+                $invitation = $stmt->fetch(\PDO::FETCH_ASSOC);
+                if (!$invitation) {
+                    $pdo->rollBack();
+                    header('Location: /register?error=13');
+                    exit;
+                }
+            }
 
             // 检查用户名是否已存在
             $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE `username` = :username LIMIT 1");
             $stmt->execute([':username' => $username]);
             if ($stmt->fetch()) {
+                $pdo->rollBack();
                 header('Location: /register?error=1');
                 exit;
             }
@@ -1043,6 +1094,7 @@ class AuthController
                 $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE `email` = :email LIMIT 1");
                 $stmt->execute([':email' => $email]);
                 if ($stmt->fetch()) {
+                    $pdo->rollBack();
                     header('Location: /register?error=2');
                     exit;
                 }
@@ -1053,6 +1105,7 @@ class AuthController
                 $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE `phone` = :phone LIMIT 1");
                 $stmt->execute([':phone' => $phone]);
                 if ($stmt->fetch()) {
+                    $pdo->rollBack();
                     header('Location: /register?error=3');
                     exit;
                 }
@@ -1064,6 +1117,7 @@ class AuthController
                 $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE `nickname` = :nickname LIMIT 1");
                 $stmt->execute([':nickname' => $nickname]);
                 if ($stmt->fetch()) {
+                    $pdo->rollBack();
                     header('Location: /register?error=12'); // 昵称已存在
                     exit;
                 }
@@ -1105,6 +1159,73 @@ class AuthController
                 ':register_ip' => $registerIp,
             ]);
 
+            // 注册赠送每日免费额度（写入 user_limits.daily_word_limit）
+            try {
+                $giftDaily = AIFreeQuotaService::getRegisterGiftDailyQuota();
+                if ($giftDaily > 0) {
+                    UserLimit::save((int)$userId, [
+                        'daily_word_limit' => $giftDaily,
+                        'daily_word_limit_override' => 0,
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                error_log('注册赠送免费额度失败: ' . $e->getMessage());
+            }
+
+            // 使用邀请码注册：绑定邀请关系 + 双方奖励（免费额度 / 星夜币）
+            if ($invitation && isset($invitation['id'], $invitation['inviter_id'])) {
+                $invitationId = (int)$invitation['id'];
+                $inviterId = (int)$invitation['inviter_id'];
+
+                // 消费邀请码：标记已注册（防止复用）
+                UserInvitation::markAsRegistered($invitationId, (int)$userId);
+
+                // 1) 免费额度奖励（如配置）
+                try {
+                    $inviteeBonus = AIFreeQuotaService::getInviteRegisterInviteeDailyQuota();
+                    if ($inviteeBonus > 0) {
+                        $inviteeLimits = UserLimit::getLimitsByUserId((int)$userId) ?: [];
+                        $current = (int)($inviteeLimits['daily_word_limit'] ?? AIFreeQuotaService::getFreeDailyDefault());
+                        UserLimit::save((int)$userId, [
+                            'daily_word_limit' => $current + $inviteeBonus,
+                        ]);
+                    }
+
+                    $inviterBonus = AIFreeQuotaService::getInviteRegisterInviterDailyQuotaPerInvite();
+                    if ($inviterBonus > 0 && $inviterId > 0) {
+                        $inviterLimits = UserLimit::getLimitsByUserId($inviterId) ?: [];
+                        $current = (int)($inviterLimits['daily_word_limit'] ?? AIFreeQuotaService::getFreeDailyDefault());
+                        UserLimit::save($inviterId, [
+                            'daily_word_limit' => $current + $inviterBonus,
+                        ]);
+                    }
+                } catch (\Throwable $e) {
+                    error_log('邀请码注册免费额度奖励发放失败: ' . $e->getMessage());
+                }
+
+                // 2) 星夜币奖励（需要单独开启）
+                try {
+                    $coinEnabled = (string)(Setting::get('invite_register_coin_enabled', '0') ?? '0') === '1';
+                    if ($coinEnabled) {
+                        $inviteeCoins = (int)(Setting::get('invite_register_invitee_coin_amount', 0) ?? 0);
+                        $inviterCoins = (int)(Setting::get('invite_register_inviter_coin_amount_per_invitee', 0) ?? 0);
+                        $inviteeCoins = max(0, $inviteeCoins);
+                        $inviterCoins = max(0, $inviterCoins);
+
+                        if ($inviteeCoins > 0) {
+                            User::adjustBalance((int)$userId, (float)$inviteeCoins, '邀请码注册奖励（被邀请人）');
+                        }
+                        if ($inviterCoins > 0 && $inviterId > 0) {
+                            User::adjustBalance($inviterId, (float)$inviterCoins, '邀请码注册奖励（邀请人）');
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    error_log('邀请码注册星夜币奖励发放失败: ' . $e->getMessage());
+                }
+            }
+
+            $pdo->commit();
+
             // 触发注册成功钩子
             $pluginManager->triggerHook('user_register_success', $userId, $username, $email);
             
@@ -1121,8 +1242,13 @@ class AuthController
             header('Location: /register?success=1');
             exit;
 
-        } catch (\PDOException $e) {
-            error_log('User register database error: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            try {
+                if (isset($pdo) && $pdo instanceof \PDO && $pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+            } catch (\Throwable $ignore) {}
+            error_log('User register error: ' . $e->getMessage());
             header('Location: /register?error=6');
             exit;
         }

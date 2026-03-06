@@ -57,6 +57,12 @@ class BaseUserController extends Controller
         ob_start();
         include $viewFile;
         $content = ob_get_clean();
+
+        // 若指定不套用布局（如 AI 角色生成页，与用户中心一样全屏无菜单）
+        if (!empty($data['noLayout'])) {
+            echo $content;
+            return;
+        }
         
         // 使用用户中心后台风格布局（左侧菜单栏）
         $title = $data['title'] ?? '用户中心';
@@ -101,12 +107,13 @@ class BaseUserController extends Controller
         $dropdownTodayConsumed = 0;
         if ($user && $user['id']) {
             try {
-                $pdo = Database::pdo();
-                $prefix = Database::prefix();
-                $stmt = $pdo->prepare("SELECT COALESCE(SUM(ABS(tokens)), 0) as total FROM `{$prefix}token_consumption_records` WHERE user_id = :user_id AND tokens < 0 AND DATE(created_at) = CURDATE()");
-                $stmt->execute([':user_id' => $user['id']]);
-                $dropdownTodayConsumed = (int)($stmt->fetchColumn() ?: 0);
-            } catch (\Throwable $e) { $dropdownTodayConsumed = 0; }
+                // 从 user_ai_daily_usage 表获取今日免费额度使用量（免费渠道的使用）
+                $today = \app\services\AIFreeQuotaService::getQuotaDate();
+                $usage = \app\models\UserAIDailyUsage::getByUserAndDate((int)$user['id'], $today);
+                $dropdownTodayConsumed = $usage ? (int)($usage['free_used_chars'] ?? 0) : 0;
+            } catch (\Throwable $e) { 
+                $dropdownTodayConsumed = 0; 
+            }
         }
         
         include $this->viewPath . '/user_center_layout.php';

@@ -87,6 +87,40 @@ $adminPrefix = trim((string) get_env('ADMIN_PATH', 'admin'), '/');
             </div>
         </a>
 
+        <a href="/<?= $adminPrefix ?>/ai/monitor" class="dashboard-card-v2">
+            <div class="card-icon-v2 bg-revenue">
+                <?= render_icon('plugins', ['width' => '32', 'height' => '32']) ?>
+            </div>
+            <div class="card-content-v2">
+                <h3 class="card-title-v2">AI 渠道监控</h3>
+                <div class="card-stats-row">
+                    <div class="stat-item">
+                        <span class="stat-label">24h 成功率</span>
+                        <span class="stat-value">
+                            <?php if (($stats['system']['api_success_rate'] ?? null) === null): ?>
+                                N/A
+                            <?php else: ?>
+                                <?= number_format((float)$stats['system']['api_success_rate'], 2) ?>%
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">平均延迟</span>
+                        <span class="stat-value">
+                            <?php if (($stats['system']['api_avg_latency_ms'] ?? null) === null): ?>
+                                N/A
+                            <?php else: ?>
+                                <?= number_format((float)$stats['system']['api_avg_latency_ms'], 2) ?> ms
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div class="card-arrow-v2">
+                <?= render_icon('arrow-right', ['width' => '20', 'height' => '20']) ?>
+            </div>
+        </a>
+
         <a href="/<?= $adminPrefix ?>/operations/new-novel" class="dashboard-card-v2">
             <div class="card-icon-v2 bg-novel">
                 <?= render_icon('book', ['width' => '32', 'height' => '32']) ?>

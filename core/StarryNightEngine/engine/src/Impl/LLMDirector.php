@@ -18,7 +18,6 @@ use StarryNightEngine\Contracts\UserTier;
 use StarryNightEngine\Services\ContextAssembler;
 use LLPhant\Chat\ChatInterface;
 use app\models\AIChannel;
-use app\models\AIPresetModel;
 
 /**
  * 导演规划LLM服务

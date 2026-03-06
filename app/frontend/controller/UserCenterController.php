@@ -7,7 +7,12 @@ use app\models\MembershipLevel;
 use app\models\UserConsistencyConfig;
 use app\models\UserTokenBalance;
 use app\models\UserLimit;
+use app\models\Setting;
+use app\models\UserCustomModel;
+use app\models\AIChannel;
+use app\models\ApiKey;
 use app\services\Database;
+use app\services\UserAssetStorage;
 
 /**
  * 用户中心控制器
@@ -91,12 +96,13 @@ class UserCenterController
         $dropdownTodayConsumed = 0;
         if ($user && $user['id']) {
             try {
-                $pdo = Database::pdo();
-                $prefix = Database::prefix();
-                $stmt = $pdo->prepare("SELECT COALESCE(SUM(ABS(tokens)), 0) as total FROM `{$prefix}token_consumption_records` WHERE user_id = :user_id AND tokens < 0 AND DATE(created_at) = CURDATE()");
-                $stmt->execute([':user_id' => $user['id']]);
-                $dropdownTodayConsumed = (int)($stmt->fetchColumn() ?: 0);
-            } catch (\Throwable $e) { $dropdownTodayConsumed = 0; }
+                // 从 user_ai_daily_usage 表获取今日免费额度使用量（免费渠道的使用）
+                $today = \app\services\AIFreeQuotaService::getQuotaDate();
+                $usage = \app\models\UserAIDailyUsage::getByUserAndDate((int)$user['id'], $today);
+                $dropdownTodayConsumed = $usage ? (int)($usage['free_used_chars'] ?? 0) : 0;
+            } catch (\Throwable $e) { 
+                $dropdownTodayConsumed = 0; 
+            }
         }
         
         include $this->viewPath . '/user_center_layout.php';
@@ -223,6 +229,8 @@ class UserCenterController
             exit;
         }
 
+        $error = $error ?? null;
+
         // 处理表单提交
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $data = [
@@ -237,17 +245,18 @@ class UserCenterController
 
             // 处理头像上传
             if (isset($_FILES['avatar']) && $_FILES['avatar']['error'] === UPLOAD_ERR_OK) {
-                $uploadDir = __DIR__ . '/../../../public/uploads/avatars/';
-                if (!is_dir($uploadDir)) {
-                    mkdir($uploadDir, 0755, true);
-                }
-                
-                $fileExt = pathinfo($_FILES['avatar']['name'], PATHINFO_EXTENSION);
-                $fileName = 'avatar_' . $userId . '_' . time() . '.' . $fileExt;
-                $filePath = $uploadDir . $fileName;
-                
-                if (move_uploaded_file($_FILES['avatar']['tmp_name'], $filePath)) {
-                    $data['avatar'] = '/uploads/avatars/' . $fileName;
+                try {
+                    $saved = UserAssetStorage::saveUploadedFile(
+                        (int)$userId,
+                        'avatars',
+                        $_FILES['avatar'],
+                        false,
+                        'avatar'
+                    );
+                    $data['avatar'] = $saved['url'];
+                } catch (\Throwable $e) {
+                    // 头像上传失败不阻塞资料更新，但记录日志
+                    error_log('头像上传失败: ' . $e->getMessage());
                 }
             }
 
@@ -259,12 +268,26 @@ class UserCenterController
             }
         }
 
+        // 星夜币 / 站内货币展示数据（名称由后台基础设置控制）
+        $currencyName = Setting::get('currency_name') ?? '星夜币';
+        if ($currencyName === '') {
+            $currencyName = '星夜币';
+        }
+        $tokenBalance = ['balance' => 0];
+        try {
+            $tokenBalance = UserTokenBalance::getByUserId($userId);
+        } catch (\Throwable $e) {
+            $tokenBalance = ['balance' => 0];
+        }
+
         $this->render('profile', [
             'title' => '个人中心',
             'currentPage' => 'profile',
             'user' => $user,
-            'error' => $error ?? null,
-            'success' => isset($_GET['success'])
+            'error' => $error,
+            'success' => isset($_GET['success']),
+            'currencyName' => $currencyName,
+            'tokenBalance' => $tokenBalance,
         ]);
     }
 
@@ -477,6 +500,325 @@ class UserCenterController
             return $stmt->rowCount() > 0;
         } catch (\Exception $e) {
             return false;
+        }
+    }
+
+    /**
+     * API设置页面
+     */
+    public function apiSettings()
+    {
+        $userId = $this->checkAuth();
+        $user = User::find($userId);
+        
+        if (!$user) {
+            header('Location: /login');
+            exit;
+        }
+
+        $pdo = Database::pdo();
+        $prefix = Database::prefix();
+
+        // 获取是否启用本站模型设置（存储在user_settings表或system_configs）
+        $enableSiteModel = true;
+        try {
+            $stmt = $pdo->prepare("SELECT value FROM `{$prefix}user_settings` WHERE user_id = :user_id AND setting_key = 'enable_site_model'");
+            $stmt->execute([':user_id' => $userId]);
+            $setting = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($setting) {
+                $enableSiteModel = (int)$setting['value'] === 1;
+            }
+        } catch (\Throwable $e) {
+            // 表不存在或查询失败，使用默认值
+        }
+
+        // 获取用户的自定义模型
+        $customModels = UserCustomModel::getByUserId($userId);
+
+        // 获取可用的渠道类型（用于添加自定义模型）
+        $availableChannels = AIChannel::all();
+        $availableChannels = array_filter($availableChannels, function($ch) {
+            // status: 1-启用 2-禁用 3-自动禁用
+            // is_user_custom: 1-用户自定义渠道
+            return ($ch['status'] ?? 0) == 1 && ($ch['is_user_custom'] ?? 0) == 1;
+        });
+
+        // 默认渠道：优先选择名称或类型中包含 openai 的用户自定义渠道，作为“OpenAI 通用”
+        $defaultChannelId = 0;
+        foreach ($availableChannels as $ch) {
+            $id = (int)($ch['id'] ?? 0);
+            $name = strtolower((string)($ch['name'] ?? ''));
+            $type = strtolower((string)($ch['type'] ?? ''));
+            if ($id > 0 && (str_contains($name, 'openai') || str_contains($type, 'openai'))) {
+                $defaultChannelId = $id;
+                break;
+            }
+        }
+
+        $this->render('api_settings', [
+            'title' => 'API设置',
+            'currentPage' => 'api_settings',
+            'user' => $user,
+            'enableSiteModel' => $enableSiteModel,
+            'customModels' => $customModels,
+            'availableChannels' => $availableChannels,
+            'defaultChannelId' => $defaultChannelId
+        ]);
+    }
+
+    /**
+     * 保存是否启用本站模型设置
+     */
+    public function saveEnableSiteModel()
+    {
+        $userId = $this->checkAuth();
+        
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'error' => '请求方法错误']);
+            exit;
+        }
+
+        $enableSiteModel = !empty($_POST['enable_site_model']);
+
+        $pdo = Database::pdo();
+        $prefix = Database::prefix();
+
+        try {
+            // 检查user_settings表是否存在
+            $stmt = $pdo->prepare("SHOW TABLES LIKE '{$prefix}user_settings'");
+            $stmt->execute();
+            $tableExists = $stmt->rowCount() > 0;
+
+            if (!$tableExists) {
+                // 创建user_settings表
+                $pdo->exec("CREATE TABLE IF NOT EXISTS `{$prefix}user_settings` (
+                    `id` INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+                    `user_id` INT UNSIGNED NOT NULL,
+                    `setting_key` VARCHAR(100) NOT NULL,
+                    `value` TEXT,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY `uk_user_setting` (`user_id`, `setting_key`),
+                    FOREIGN KEY (user_id) REFERENCES `{$prefix}users`(id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            }
+
+            // 保存设置
+            $stmt = $pdo->prepare("INSERT INTO `{$prefix}user_settings` (user_id, setting_key, value) 
+                                   VALUES (:user_id, 'enable_site_model', :value)
+                                   ON DUPLICATE KEY UPDATE value = :value2, updated_at = NOW()");
+            $stmt->execute([
+                ':user_id' => $userId,
+                ':value' => $enableSiteModel ? '1' : '0',
+                ':value2' => $enableSiteModel ? '1' : '0'
+            ]);
+
+            echo json_encode(['success' => true]);
+        } catch (\Throwable $e) {
+            error_log('保存启用本站模型设置失败: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'error' => '保存失败']);
+        }
+    }
+
+    /**
+     * 创建自定义模型
+     */
+    public function createCustomModel()
+    {
+        $userId = $this->checkAuth();
+        
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'error' => '请求方法错误']);
+            exit;
+        }
+
+        $channelId = (int)($_POST['channel_id'] ?? 0);
+        $apiKey = trim($_POST['api_key'] ?? '');
+        $baseUrl = trim($_POST['base_url'] ?? '');
+        $config = trim($_POST['config'] ?? '');
+
+        if (!$channelId || !$apiKey) {
+            echo json_encode(['success' => false, 'error' => '渠道ID和API Key不能为空']);
+            exit;
+        }
+
+        // 验证配置JSON格式
+        $configArray = null;
+        if ($config) {
+            $configArray = json_decode($config, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                echo json_encode(['success' => false, 'error' => '配置格式错误，请输入有效的JSON格式']);
+                exit;
+            }
+        }
+
+        $data = [
+            'user_id' => $userId,
+            'channel_id' => $channelId,
+            'api_key' => $apiKey,
+            'base_url' => $baseUrl ?: null,
+            'config' => $configArray,
+            'status' => 2 // 待审核
+        ];
+
+        $id = UserCustomModel::create($data);
+        
+        if ($id > 0) {
+            echo json_encode(['success' => true, 'id' => $id]);
+        } else {
+            echo json_encode(['success' => false, 'error' => '创建失败']);
+        }
+    }
+
+    /**
+     * 更新自定义模型
+     */
+    public function updateCustomModel($id)
+    {
+        $userId = $this->checkAuth();
+        
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'error' => '请求方法错误']);
+            exit;
+        }
+
+        $model = UserCustomModel::find((int)$id);
+        if (!$model || $model['user_id'] != $userId) {
+            echo json_encode(['success' => false, 'error' => '模型不存在或无权限']);
+            exit;
+        }
+
+        $apiKey = trim($_POST['api_key'] ?? '');
+        $baseUrl = trim($_POST['base_url'] ?? '');
+        $config = trim($_POST['config'] ?? '');
+
+        $data = [];
+        if ($apiKey) {
+            $data['api_key'] = $apiKey;
+        }
+        if ($baseUrl !== '') {
+            $data['base_url'] = $baseUrl ?: null;
+        }
+        if ($config !== '') {
+            if ($config) {
+                $configArray = json_decode($config, true);
+                if (json_last_error() !== JSON_ERROR_NONE) {
+                    echo json_encode(['success' => false, 'error' => '配置格式错误']);
+                    exit;
+                }
+                $data['config'] = $configArray;
+            } else {
+                $data['config'] = null;
+            }
+        }
+
+        if (empty($data)) {
+            echo json_encode(['success' => false, 'error' => '没有要更新的数据']);
+            exit;
+        }
+
+        // 如果更新了API Key，需要重新审核
+        if (isset($data['api_key'])) {
+            $data['status'] = 2; // 待审核
+        }
+
+        $result = UserCustomModel::update((int)$id, $data);
+        
+        if ($result) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'error' => '更新失败']);
+        }
+    }
+
+    /**
+     * 获取自定义模型详情
+     */
+    public function getCustomModel($id)
+    {
+        $userId = $this->checkAuth();
+        
+        $model = UserCustomModel::find((int)$id);
+        if (!$model || $model['user_id'] != $userId) {
+            echo json_encode(['success' => false, 'error' => '模型不存在或无权限']);
+            exit;
+        }
+
+        // 不返回API Key的完整值（安全考虑）
+        $model['api_key'] = ApiKey::maskKey($model['api_key']);
+
+        echo json_encode(['success' => true, 'model' => $model]);
+    }
+
+    /**
+     * 删除自定义模型
+     */
+    public function deleteCustomModel($id)
+    {
+        $userId = $this->checkAuth();
+        
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'error' => '请求方法错误']);
+            exit;
+        }
+
+        $result = UserCustomModel::delete((int)$id, $userId);
+        
+        if ($result) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'error' => '删除失败']);
+        }
+    }
+
+    /**
+     * 检测用户自定义 Base URL 下的可用模型列表（调用 /v1/models）
+     */
+    public function checkCustomModels()
+    {
+        $this->checkAuth();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'error' => '请求方法错误']);
+            return;
+        }
+
+        header('Content-Type: application/json; charset=utf-8');
+
+        try {
+            $baseUrl = trim((string)($_POST['base_url'] ?? ''));
+            $apiKey = trim((string)($_POST['api_key'] ?? ''));
+            $proxy = trim((string)($_POST['proxy'] ?? ''));
+
+            if ($baseUrl === '' || $apiKey === '') {
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'Base URL 和 API Key 不能为空',
+                ], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            $models = \app\services\Ai\AiModelApiClient::listModels($baseUrl, $apiKey, $proxy !== '' ? $proxy : null);
+
+            if (empty($models)) {
+                echo json_encode([
+                    'success' => false,
+                    'message' => '未找到可用模型',
+                ], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            echo json_encode([
+                'success' => true,
+                'models' => $models,
+                'message' => '成功获取 ' . count($models) . ' 个模型',
+            ], JSON_UNESCAPED_UNICODE);
+        } catch (\Throwable $e) {
+            error_log('UserCenterController::checkCustomModels error: ' . $e->getMessage());
+            echo json_encode([
+                'success' => false,
+                'message' => '检查失败：' . $e->getMessage(),
+            ], JSON_UNESCAPED_UNICODE);
         }
     }
 }

@@ -487,7 +487,6 @@ class ThemeManager
             'assets/css/style.css',
             'assets/css/pages/home.css',
             'assets/css/pages/login.css',
-            'assets/js/theme.js',
         ];
     }
 
@@ -521,7 +520,7 @@ class ThemeManager
     }
 
     /**
-     * 获取主题JS文件
+     * 获取主题JS文件 (现在位于静态资源目录)
      *
      * @param string $themeType 主题类型
      * @param string $themeId 主题ID
@@ -529,19 +528,23 @@ class ThemeManager
      */
     public function getThemeJsFiles(string $themeType, string $themeId): array
     {
-        $themeDir = $this->getThemeDir($themeType, $themeId);
+        // JS文件现在统一放在 static/frontend/web/js/ 目录下
+        $staticJsDir = dirname(dirname(dirname(dirname(__DIR__)))) . '/public/static/frontend/web/js';
         $jsFiles = [];
         
-        $jsDirs = [
-            $themeDir . '/assets/js',
-            $themeDir . '/static/js'
-        ];
-        
-        foreach ($jsDirs as $dir) {
-            if (is_dir($dir)) {
-                $files = glob($dir . '/*.js');
-                if ($files !== false) {
-                    $jsFiles = array_merge($jsFiles, $files);
+        if (is_dir($staticJsDir)) {
+            $files = glob($staticJsDir . '/*.js');
+            if ($files !== false) {
+                $jsFiles = array_merge($jsFiles, $files);
+            }
+            // 递归获取子目录中的JS文件
+            $subDirs = glob($staticJsDir . '/*', GLOB_ONLYDIR);
+            if ($subDirs !== false) {
+                foreach ($subDirs as $subDir) {
+                    $files = glob($subDir . '/*.js');
+                    if ($files !== false) {
+                        $jsFiles = array_merge($jsFiles, $files);
+                    }
                 }
             }
         }

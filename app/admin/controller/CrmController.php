@@ -6,6 +6,8 @@ use app\models\User;
 use app\services\Auth;
 use app\services\Router;
 use Exception;
+use app\models\UserLimit;
+use app\services\AIFreeQuotaService;
 
 class CrmController extends BaseController
 {
@@ -342,6 +344,26 @@ class CrmController extends BaseController
 
                         if ($result) {
                             $newUserId = $pdo->lastInsertId();
+
+                            // 创建/赠送每日免费额度（user_limits.daily_word_limit）
+                            try {
+                                $daily = null;
+                                if (isset($_POST['daily_word_limit']) && $_POST['daily_word_limit'] !== '') {
+                                    $daily = AIFreeQuotaService::normalizeDailyQuota((int)$_POST['daily_word_limit']);
+                                } else {
+                                    $daily = AIFreeQuotaService::getRegisterGiftDailyQuota();
+                                }
+                                $override = isset($_POST['daily_word_limit_override']) ? 1 : 0;
+                                if ($daily !== null && $daily > 0) {
+                                    UserLimit::save((int)$newUserId, [
+                                        'daily_word_limit' => (int)$daily,
+                                        'daily_word_limit_override' => $override,
+                                    ]);
+                                }
+                            } catch (\Throwable $e) {
+                                error_log('后台创建用户赠送免费额度失败: ' . $e->getMessage());
+                            }
+
                             if ($isAjax) {
                                 header('Content-Type: application/json');
                                 echo json_encode([
@@ -450,6 +472,8 @@ class CrmController extends BaseController
         $adminPrefix = trim((string) get_env('ADMIN_PATH', 'admin'), '/');
         
         $user = User::find($id);
+        $membershipLevels = [];
+        $currentMembership = null;
 
         if (!$user) {
             if ($isAjax) {
@@ -459,6 +483,30 @@ class CrmController extends BaseController
             }
             header("Location: /{$adminPrefix}/crm/users");
             exit;
+        }
+
+        // 会员等级列表 & 当前会员（用于编辑 VIP）
+        try {
+            $membershipLevels = \app\models\MembershipLevel::getAll();
+        } catch (\Throwable $e) {
+            $membershipLevels = [];
+        }
+        try {
+            $pdo = \app\services\Database::pdo();
+            $prefix = \app\services\Database::prefix();
+            $stmt = $pdo->prepare("SELECT * FROM `{$prefix}user_memberships` WHERE user_id = :user_id AND status = 'active' ORDER BY id DESC LIMIT 1");
+            $stmt->execute([':user_id' => (int)$id]);
+            $currentMembership = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+        } catch (\Throwable $e) {
+            $currentMembership = null;
+        }
+
+        // 用户限制（含每日免费额度）
+        $limits = [];
+        try {
+            $limits = UserLimit::getLimitsByUserId((int)$id);
+        } catch (\Throwable $e) {
+            $limits = [];
         }
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -473,7 +521,63 @@ class CrmController extends BaseController
                 'bio' => $_POST['bio'] ?? null,
             ];
 
-            if (User::update($id, $data)) {
+            $ok = User::update($id, $data);
+
+            // 保存每日免费额度（user_limits.daily_word_limit），并应用“最大免费额度”封顶
+            if ($ok && isset($_POST['daily_word_limit'])) {
+                try {
+                    $daily = AIFreeQuotaService::normalizeDailyQuota((int)$_POST['daily_word_limit']);
+                    $override = isset($_POST['daily_word_limit_override']) ? 1 : 0;
+                    UserLimit::save((int)$id, [
+                        'daily_word_limit' => (int)$daily,
+                        'daily_word_limit_override' => $override,
+                    ]);
+                } catch (\Throwable $e) {
+                    $ok = false;
+                    $error = "免费额度更新失败：" . (app()->isDebug() ? $e->getMessage() : "请稍后重试");
+                }
+            }
+
+            // 同步更新 VIP（会员等级）
+            if ($ok) {
+                $levelId = isset($_POST['membership_level_id']) ? (int)$_POST['membership_level_id'] : 0;
+                $endDate = trim((string)($_POST['membership_end_date'] ?? ''));
+
+                // 规范化 end_date
+                $endDateDb = null;
+                if ($endDate !== '') {
+                    // 支持 YYYY-MM-DD
+                    $endDateDb = $endDate . ' 23:59:59';
+                }
+
+                try {
+                    $pdo = \app\services\Database::pdo();
+                    $prefix = \app\services\Database::prefix();
+                    $pdo->beginTransaction();
+
+                    // 先将当前 active 会员置为 inactive（无论是否选择新等级）
+                    $stmt = $pdo->prepare("UPDATE `{$prefix}user_memberships` SET status = 'inactive', end_date = COALESCE(end_date, NOW()) WHERE user_id = :user_id AND status = 'active'");
+                    $stmt->execute([':user_id' => (int)$id]);
+
+                    // 如果选择了会员等级，则插入新的 active 记录
+                    if ($levelId > 0) {
+                        $stmt = $pdo->prepare("INSERT INTO `{$prefix}user_memberships` (user_id, level_id, status, start_date, end_date, created_at) VALUES (:user_id, :level_id, 'active', NOW(), :end_date, NOW())");
+                        $stmt->execute([
+                            ':user_id' => (int)$id,
+                            ':level_id' => $levelId,
+                            ':end_date' => $endDateDb,
+                        ]);
+                    }
+
+                    $pdo->commit();
+                } catch (\Throwable $e) {
+                    try { if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack(); } catch (\Throwable $e2) {}
+                    $ok = false;
+                    $error = "VIP更新失败：" . (app()->isDebug() ? $e->getMessage() : "请稍后重试");
+                }
+            }
+
+            if ($ok) {
                 if ($isAjax) {
                     header('Content-Type: application/json');
                     echo json_encode([

@@ -12,11 +12,12 @@ use App\Models\AiMusicExport;
 use app\models\User;
 use app\services\FrontendDataService;
 use app\services\StarryNightPermissionService;
+use app\services\Ai\ApiErrorHandler;
 
 /**
  * AI音乐控制器
  */
-class AiMusicController extends BaseUserController
+class AiMusicController extends BaseApiController
 {
     protected $currentPage = 'ai_music';
     
@@ -122,8 +123,8 @@ class AiMusicController extends BaseUserController
         $validation = FrontendDataService::validateInput($data, $rules);
         
         if (!$validation['valid']) {
-            $this->sendError(
-                ErrorCode::INVALID_PARAMETER,
+            $this->error(
+                ApiErrorHandler::VALIDATION_FAILED,
                 '缺少必需参数: ' . implode(', ', array_keys($validation['errors'])),
                 $validation['errors']
             );
@@ -146,9 +147,9 @@ class AiMusicController extends BaseUserController
             $projectId = $this->getDb()->lastInsertId();
             $project = $this->projectModel->getById($projectId);
             
-            $this->sendSuccess($project, '项目创建成功');
+            $this->success($project, '项目创建成功');
         } else {
-            $this->sendError(ErrorCode::SYSTEM_ERROR, '创建项目失败');
+            $this->error(ApiErrorHandler::INTERNAL_SERVER_ERROR, '创建项目失败');
         }
     }
 
@@ -165,7 +166,7 @@ class AiMusicController extends BaseUserController
         $projects = $this->projectModel->getByUserId($userId, $page, $limit, $status);
         $totalCount = $this->projectModel->getUserTotalCount($userId, $status);
         
-        $this->sendPaginated($projects, $totalCount, $page, $limit, '获取项目列表成功');
+        $this->paginate($projects, $totalCount, $page, $limit);
     }
 
     /**
@@ -176,12 +177,12 @@ class AiMusicController extends BaseUserController
         $project = $this->projectModel->getById($id);
         
         if (!$project) {
-            $this->sendError(ErrorCode::RESOURCE_NOT_FOUND, '项目不存在');
+            $this->error(ApiErrorHandler::MODEL_NOT_FOUND, '项目不存在');
         }
         
         // 检查权限
         if ($project['user_id'] !== $this->checkAuth() && !$project['is_public']) {
-            $this->sendError(ErrorCode::AUTH_PERMISSION_DENIED, '无权访问此项目');
+            $this->error(ApiErrorHandler::PERMISSION_DENIED, '无权访问此项目');
         }
         
         // 获取项目统计信息

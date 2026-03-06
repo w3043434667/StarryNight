@@ -52,3 +52,134 @@
         width: 100% !important;
     }
 }
+
+/* ========= API & 模型设置（用户中心）专用样式 ========= */
+
+.uc-page {
+    max-width: 960px;
+    margin: 24px auto 40px;
+    padding: 0 16px 32px;
+}
+
+.uc-page-header {
+    margin-bottom: 20px;
+}
+
+.uc-page-title {
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--text-primary, #e5e7eb);
+    margin: 0 0 6px;
+}
+
+.uc-page-subtitle {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-secondary, #9ca3af);
+}
+
+.uc-card {
+    margin-top: 16px;
+    background: var(--bg-primary, rgba(15, 23, 42, 0.9));
+    border-radius: 14px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    box-shadow:
+        0 18px 40px rgba(15, 23, 42, 0.85),
+        0 0 0 1px rgba(15, 23, 42, 0.4);
+    overflow: hidden;
+}
+
+.uc-card-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(30, 64, 175, 0.4);
+    background: radial-gradient(circle at top left, rgba(30, 64, 175, 0.28), rgba(15, 23, 42, 0.96));
+}
+
+.uc-card-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: #e5edff;
+}
+
+.uc-card-body {
+    padding: 16px 18px 18px;
+}
+
+.uc-empty {
+    padding: 18px 12px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--text-muted, #6b7280);
+}
+
+.uc-hint {
+    font-size: 13px;
+}
+
+.uc-table-wrap {
+    margin-top: 6px;
+    width: 100%;
+    overflow-x: auto;
+}
+
+.uc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    min-width: 520px;
+}
+
+.uc-table thead tr {
+    background: rgba(15, 23, 42, 0.9);
+}
+
+.uc-table th,
+.uc-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(31, 41, 55, 0.8);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.uc-table th {
+    font-weight: 500;
+    color: var(--text-secondary, #9ca3af);
+}
+
+.uc-table td {
+    color: var(--text-primary, #e5e7eb);
+}
+
+.uc-table tr:last-child td {
+    border-bottom: none;
+}
+
+.uc-table code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 12px;
+    background: rgba(15, 23, 42, 0.9);
+    padding: 2px 5px;
+    border-radius: 4px;
+}
+
+@media (max-width: 768px) {
+    .uc-page {
+        margin-top: 16px;
+        padding-inline: 12px;
+    }
+
+    .uc-card {
+        margin-top: 12px;
+        border-radius: 12px;
+    }
+
+    .uc-card-header,
+    .uc-card-body {
+        padding-inline: 14px;
+    }
+
+    .uc-page-title {
+        font-size: 18px;
+    }
+}

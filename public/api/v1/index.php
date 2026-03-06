@@ -54,7 +54,12 @@ $segments = explode('/', $path);
 $controllerName = $segments[0] ?? null;
 $methodName = $segments[1] ?? 'index';
 
-if ($controllerName !== 'membership') {
+$controllerMap = [
+    'membership' => 'api\v1\controllers\MembershipController',
+    'ai' => 'api\v1\controllers\AiController',
+];
+
+if (!isset($controllerMap[$controllerName])) {
     http_response_code(404);
     echo json_encode([
         'code' => 404,
@@ -65,7 +70,7 @@ if ($controllerName !== 'membership') {
     exit;
 }
 
-$controllerClass = 'api\v1\controllers\MembershipController';
+$controllerClass = $controllerMap[$controllerName];
 
 if (!class_exists($controllerClass)) {
     http_response_code(404);
@@ -81,19 +86,33 @@ if (!class_exists($controllerClass)) {
 $controller = new $controllerClass();
 
 // A very basic mapping from URL segment to method name.
-$routeMap = [
-    'info' => 'getInfo',
-    'limits' => 'getLimits',
-    'packages' => 'getMembershipPackages',
-    'purchase' => 'purchaseMembership',
-    'recharge-packages' => 'getRechargePackages',
-    'recharge' => 'recharge',
-    'orders' => 'getOrders',
-    'token-records' => 'getTokenRecords',
-    'check-feature' => 'checkFeature',
-    'features' => 'getFeatures',
-    'payment-callback' => 'handlePaymentCallback'
+$routeMaps = [
+    'membership' => [
+        'info' => 'getInfo',
+        'limits' => 'getLimits',
+        'packages' => 'getMembershipPackages',
+        'purchase' => 'purchaseMembership',
+        'recharge-packages' => 'getRechargePackages',
+        'recharge' => 'recharge',
+        'orders' => 'getOrders',
+        'token-records' => 'getTokenRecords',
+        'check-feature' => 'checkFeature',
+        'features' => 'getFeatures',
+        'payment-callback' => 'handlePaymentCallback'
+    ],
+    'ai' => [
+        'generate' => 'generate',
+        'generate-stream' => 'generateStream',
+        'continue' => 'continue',
+        'rewrite' => 'rewrite',
+        'expand' => 'expand',
+        'polish' => 'polish',
+        'outline' => 'outline',
+        'character' => 'character',
+    ],
 ];
+
+$routeMap = $routeMaps[$controllerName] ?? [];
 
 $action = $routeMap[$methodName] ?? null;
 
@@ -103,8 +122,8 @@ if ($action && method_exists($controller, $action)) {
         session_start();
     }
     
-    // For testing, let's assume user_id is 1 if not set
-    if (!isset($_SESSION['user_id'])) {
+    // For membership endpoints, assume user_id is 1 for testing if not set.
+    if ($controllerName === 'membership' && !isset($_SESSION['user_id'])) {
         $_SESSION['user_id'] = 1;
     }
     

@@ -140,8 +140,10 @@
 }
 
 .modal--xl {
-    max-width: 1800px;
-    width: 99%;
+    /* 调整特大号弹窗尺寸，让内容尽量铺满且减少滚动条 */
+    max-width: 1100px;
+    width: 90%;
+    max-height: 90vh;
 }
 
 .modal--full {
@@ -161,7 +163,8 @@
 }
 
 .modal--xl .modal-header {
-    padding: calc(var(--modal-spacing-xl) * 1.5) calc(var(--modal-spacing-xl) * 2.5);
+    /* 进一步压缩标题栏高度与留白 */
+    padding: calc(var(--modal-spacing-xl) * 0.8) calc(var(--modal-spacing-xl) * 1.1);
 }
 
 .modal-title {
@@ -175,13 +178,14 @@
 }
 
 .modal--xl .modal-title {
-    font-size: 2rem;
-    font-weight: 700;
+    /* 再略微缩小标题字号 */
+    font-size: 1.05rem;
+    font-weight: 600;
 }
 
 .modal-icon {
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -258,8 +262,9 @@
 }
 
 .modal--xl .modal-body {
-    padding: calc(var(--modal-spacing-xl) * 2) calc(var(--modal-spacing-xl) * 2.5);
-    font-size: 1.25rem;
+    /* 适中内边距，给内容更多垂直空间，减少出现滚动条的概率 */
+    padding: calc(var(--modal-spacing-xl) * 0.8) calc(var(--modal-spacing-xl) * 1);
+    font-size: 0.9rem;
 }
 
 .modal--xl .modal-body * {
@@ -520,6 +525,11 @@
     flex-shrink: 0;
 }
 
+/* 特大号弹窗底部再压缩一些空间 */
+.modal--xl .modal-footer {
+    padding: calc(var(--modal-spacing-lg) * 0.8) calc(var(--modal-spacing-xl) * 1.1);
+}
+
 .modal-footer--center {
     justify-content: center;
 }
@@ -535,14 +545,21 @@
     justify-content: center;
     gap: var(--modal-spacing-sm);
     min-width: 100px;
-    padding: 10px 20px;
-    font-size: 0.875rem;
+    padding: 8px 16px;
+    font-size: 0.85rem;
     font-weight: 500;
     border-radius: var(--modal-radius-md);
     border: 1px solid transparent;
     cursor: pointer;
     transition: all 0.15s ease;
     white-space: nowrap;
+}
+
+/* 仅在特大号弹窗中再缩小按钮尺寸，避免影响其它弹窗 */
+.modal--xl .modal-btn {
+    min-width: 90px;
+    padding: 6px 14px;
+    font-size: 0.8rem;
 }
 
 .modal-btn:active {
@@ -680,34 +697,6 @@
 }
 
 /* ===== 响应式设计 ===== */
-@media (max-width: 1920px) {
-    .modal--xl {
-        max-width: 99%;
-        width: 99%;
-    }
-}
-
-@media (max-width: 1600px) {
-    .modal--xl {
-        max-width: 98%;
-        width: 98%;
-    }
-}
-
-@media (max-width: 1400px) {
-    .modal--xl {
-        max-width: 97%;
-        width: 97%;
-    }
-}
-
-@media (max-width: 1024px) {
-    .modal--xl {
-        max-width: 98%;
-        width: 98%;
-    }
-}
-
 @media (max-width: 640px) {
     .modal-overlay {
         padding: var(--modal-spacing-md);

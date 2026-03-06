@@ -260,23 +260,30 @@ abstract class Theme
     }
 
     /**
-     * 获取所有JS文件
+     * 获取所有JS文件 (现在位于静态资源目录)
      *
      * @return array<int, string>
      */
     public function getJsFiles(): array
     {
         $jsFiles = [];
-        $jsDirs = [
-            $this->themeDir . '/assets/js',
-            $this->themeDir . '/static/js'
-        ];
+        // JS文件现在统一放在 static/frontend/web/js/ 目录下
+        $staticJsDir = dirname(dirname(__DIR__)) . '/public/static/frontend/web/js';
         
-        foreach ($jsDirs as $dir) {
-            if (is_dir($dir)) {
-                $files = glob($dir . '/*.js');
-                if ($files !== false) {
-                    $jsFiles = array_merge($jsFiles, $files);
+        if (is_dir($staticJsDir)) {
+            // 获取根目录下的JS文件
+            $files = glob($staticJsDir . '/*.js');
+            if ($files !== false) {
+                $jsFiles = array_merge($jsFiles, $files);
+            }
+            // 递归获取子目录中的JS文件
+            $subDirs = glob($staticJsDir . '/*', GLOB_ONLYDIR);
+            if ($subDirs !== false) {
+                foreach ($subDirs as $subDir) {
+                    $files = glob($subDir . '/*.js');
+                    if ($files !== false) {
+                        $jsFiles = array_merge($jsFiles, $files);
+                    }
                 }
             }
         }

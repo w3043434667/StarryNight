@@ -4,6 +4,12 @@ namespace app\services;
 
 use app\models\AIChannel;
 use app\models\AIPromptTemplate;
+use app\models\AIModelPrice;
+use app\models\User;
+use app\models\UserAIDailyUsage;
+use app\models\UserLimit;
+use app\models\UserTokenBalance;
+use app\services\ApiKeyAuthService;
 
 /**
  * 小说创作AI服务类
@@ -12,95 +18,782 @@ use app\models\AIPromptTemplate;
 class NovelAIService
 {
     /**
-     * 调用AI生成文本
+     * 标准化base_url，确保格式正确
+     * 移除可能包含的/v1/chat/completions等路径，只保留基础URL
+     * 
+     * @param string $baseUrl 原始base_url
+     * @return string 标准化后的base_url
      */
-    private static function callAI(string $prompt, ?string $model = null): array
+    private static function normalizeBaseUrl(string $baseUrl): string
     {
-        try {
-            // 获取可用的AI渠道
-            $channels = AIChannel::all();
-            $channels = array_filter($channels, function($ch) {
-                return ($ch['status'] ?? '') === 'enabled';
-            });
+        $baseUrl = trim($baseUrl);
+        if (empty($baseUrl)) {
+            return '';
+        }
+        
+        // 移除末尾的斜杠
+        $baseUrl = rtrim($baseUrl, '/');
+        
+        // 如果包含/v1/chat/completions，移除它
+        if (preg_match('#(/v1/chat/completions|/chat/completions)$#i', $baseUrl)) {
+            $baseUrl = preg_replace('#(/v1/chat/completions|/chat/completions)$#i', '', $baseUrl);
+            $baseUrl = rtrim($baseUrl, '/');
+        }
+        
+        // 如果包含/v1，保留它（这是正确的格式）
+        // 如果不包含/v1，也不自动添加（让调用方决定）
+        
+        return $baseUrl;
+    }
 
-            if (empty($channels)) {
-                return ['success' => false, 'error' => '没有可用的AI渠道'];
+    /**
+     * 通用文本生成（供 API Key 调用）
+     * 
+     * @param array $params
+     *   - prompt: string 必填
+     *   - model: string|null 可选
+     *   - user_custom_channel_id: int|null 可选
+     *   - max_retries: int|null 可选
+     * @param array|null $apiKeyInfo ApiKeyAuthService::validateApiKey 返回值
+     */
+    public static function generateText(array $params, ?array $apiKeyInfo = null): array
+    {
+        $prompt = (string)($params['prompt'] ?? '');
+        if (trim($prompt) === '') {
+            return ['success' => false, 'error' => 'prompt 不能为空'];
+        }
+
+        $model = isset($params['model']) ? (string)$params['model'] : null;
+        $userCustomChannelId = isset($params['user_custom_channel_id']) ? (int)$params['user_custom_channel_id'] : null;
+        $maxRetries = isset($params['max_retries']) ? (int)$params['max_retries'] : 3;
+        $maxRetries = max(1, min(5, $maxRetries));
+
+        return self::callAI($prompt, $model ?: null, null, $apiKeyInfo, $userCustomChannelId, $maxRetries);
+    }
+
+    /**
+     * 通用文本生成（流式输出，供 API Key 调用）
+     *
+     * 注意：
+     * - 实际计费逻辑仍然沿用字符计费（与 callAI 一致），只是增加了增量输出能力
+     * - $onChunk 会在每次上游返回新内容片段时被调用（粒度由上游决定，通常接近 token 级）
+     *
+     * @param array         $params   与 generateText 相同
+     * @param array|null    $apiKeyInfo ApiKeyAuthService::validateApiKey 返回值
+     * @param callable      $onChunk 回调函数，形如 function(string $delta): void
+     *
+     * @return array 与 callAI 返回结构类似，用于记录日志/调试，但不会再包一层 JSON 返回给前端
+     */
+    public static function streamText(array $params, ?array $apiKeyInfo, callable $onChunk): array
+    {
+        $prompt = (string)($params['prompt'] ?? '');
+        if (trim($prompt) === '') {
+            return ['success' => false, 'error' => 'prompt 不能为空'];
+        }
+
+        $model = isset($params['model']) ? (string)$params['model'] : null;
+        $userCustomChannelId = isset($params['user_custom_channel_id']) ? (int)$params['user_custom_channel_id'] : null;
+
+        $user = null;
+        if (isset($_SESSION['user_logged_in'], $_SESSION['user_id']) && $_SESSION['user_logged_in']) {
+            $u = User::find((int)$_SESSION['user_id']);
+            if (is_array($u) && isset($u['id'])) {
+                $user = $u;
             }
+        }
 
-            // 选择第一个可用渠道
-            $channel = $channels[0];
-            $baseUrl = $channel['base_url'] ?? '';
-            $apiKey = $channel['api_key'] ?? '';
+        $startTime = microtime(true);
+        $requestId = uniqid('req_', true);
 
-            if (empty($baseUrl) || empty($apiKey)) {
-                return ['success' => false, 'error' => 'AI渠道配置不完整'];
-            }
-
-            // 如果没有指定模型，尝试从渠道配置中获取
-            if (!$model) {
-                $modelsText = $channel['models_text'] ?? '';
-                if ($modelsText) {
-                    $models = array_filter(array_map('trim', explode("\n", $modelsText)));
-                    $model = $models[0] ?? 'gpt-3.5-turbo';
-                } else {
-                    $model = 'gpt-3.5-turbo';
+        if ($apiKeyInfo === null && PHP_SAPI !== 'cli') {
+            try {
+                $maybeKey = ApiKeyAuthService::extractApiKeyFromRequest();
+                if ($maybeKey) {
+                    $clientIp = ApiKeyAuthService::getClientIp();
+                    $apiKeyInfo = ApiKeyAuthService::validateApiKey($maybeKey, $clientIp);
+                    if (empty($apiKeyInfo['valid'])) {
+                        return ['success' => false, 'error' => $apiKeyInfo['message'] ?? 'API Key 无效'];
+                    }
                 }
+            } catch (\Throwable $e) {
+                // 忽略提取失败，继续走用户模式
+            }
+        }
+
+        if ($apiKeyInfo && isset($apiKeyInfo['api_key']) && is_array($apiKeyInfo['api_key'])) {
+            $keyArr = $apiKeyInfo['api_key'];
+            if (!$model && !empty($keyArr['models']) && is_array($keyArr['models'])) {
+                $model = (string)($keyArr['models'][0] ?? '');
+            }
+            if ($model && !ApiKeyAuthService::checkModelAccess($keyArr, $model)) {
+                return ['success' => false, 'error' => '无权使用此模型'];
+            }
+            $rate = ApiKeyAuthService::checkRateLimit((int)($keyArr['id'] ?? 0));
+            if (empty($rate['allowed'])) {
+                return ['success' => false, 'error' => $rate['message'] ?? '请求频率超限', 'http_code' => 429];
+            }
+        }
+
+        $actualUser = $apiKeyInfo && isset($apiKeyInfo['user']) ? $apiKeyInfo['user'] : $user;
+        $apiKey = $apiKeyInfo && isset($apiKeyInfo['api_key']) ? $apiKeyInfo['api_key'] : null;
+
+        $channel = ChannelSelectorService::selectChannel(
+            $model,
+            $actualUser,
+            $apiKey,
+            $userCustomChannelId
+        );
+
+        if (!$channel) {
+            if ($actualUser && ChannelSelectorService::hasFreeQuota($actualUser)) {
+                return ['success' => false, 'error' => '您还有免费额度，但没有可用的免费渠道，请稍后再试'];
             }
 
-            // 调用OpenAI兼容API
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, rtrim($baseUrl, '/') . '/v1/chat/completions');
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $apiKey
-            ]);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
-                'model' => $model,
-                'messages' => [
-                    ['role' => 'user', 'content' => $prompt]
-                ],
-                'max_tokens' => 4000,
-                'temperature' => 0.7,
-            ]));
-            curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-
-            $response = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $error = curl_error($ch);
-            curl_close($ch);
-
-            if ($error) {
-                return ['success' => false, 'error' => 'AI调用失败: ' . $error];
-            }
-
-            if ($httpCode !== 200) {
-                return ['success' => false, 'error' => 'AI调用失败: HTTP ' . $httpCode];
-            }
-
-            $data = json_decode($response, true);
-            if (!$data || !isset($data['choices'][0]['message']['content'])) {
-                return ['success' => false, 'error' => 'AI返回格式错误'];
+            $anyChannel = ChannelSelectorService::selectChannel(
+                null,
+                $actualUser,
+                $apiKey,
+                $userCustomChannelId
+            );
+            if ($model && $anyChannel) {
+                return [
+                    'success' => false,
+                    'error' => '所选模型未匹配到任何启用的AI渠道，请在后台「AI渠道」为渠道配置可用模型（models_text）或更换模型'
+                ];
             }
 
             return [
-                'success' => true,
-                'content' => $data['choices'][0]['message']['content'],
-                'usage' => $data['usage'] ?? null
+                'success' => false,
+                'error' => '没有可用的AI渠道：请检查是否已在后台「AI渠道」启用渠道并配置 key/base_url，且当前账号具备免费额度或付费权限'
             ];
-
-        } catch (\Exception $e) {
-            return ['success' => false, 'error' => $e->getMessage()];
         }
+
+        if (!$model) {
+            $modelsText = $channel['models_text'] ?? '';
+            if ($modelsText) {
+                $models = array_filter(array_map('trim', explode("\n", $modelsText)));
+                $model = $models[0] ?? 'gpt-3.5-turbo';
+            } else {
+                $model = 'gpt-3.5-turbo';
+            }
+        }
+
+        $result = \app\services\Ai\OpenAIChannelClient::streamChatWithChannel($prompt, $channel, $onChunk, [
+            'model' => $model,
+            'max_tokens' => 4000,
+            'temperature' => 0.7,
+            'timeout' => 60,
+        ]);
+
+        $latencyMs = (int)((microtime(true) - $startTime) * 1000);
+        $inputChars = mb_strlen($prompt, 'UTF-8');
+        $fullContent = (string)($result['data']['content'] ?? '');
+        $outputChars = mb_strlen($fullContent, 'UTF-8');
+        $userId = $actualUser['id'] ?? null;
+        $apiKeyId = $apiKey ? ($apiKey['id'] ?? null) : null;
+        $channelId = (int)($result['data']['channel_id'] ?? $channel['id']);
+        $usedModel = (string)($result['data']['model'] ?? $model);
+
+        if (($result['code'] ?? null) !== 0) {
+            $errMsg = (string)($result['message'] ?? 'AI 请求失败，请稍后重试');
+            self::logChannelCall($channelId, $userId, $usedModel, false, $latencyMs, $errMsg, $requestId, $inputChars, 0, 0.0, null, $apiKeyId);
+            return ['success' => false, 'error' => $errMsg];
+        }
+
+        if ($fullContent === '') {
+            $errMsg = 'AI 返回数据格式异常，请稍后重试';
+            self::logChannelCall($channelId, $userId, $usedModel, false, $latencyMs, $errMsg, $requestId, $inputChars, 0, 0.0, null, $apiKeyId);
+            return ['success' => false, 'error' => $errMsg];
+        }
+
+        $coinsCost = 0.0;
+        $freeChars = 0;
+        $paidChars = 0;
+        $totalChars = $inputChars + $outputChars;
+
+        if ($apiKeyId && $totalChars > 0) {
+            $coinsCost = self::calculateCoinsCost($channelId, $usedModel, $inputChars, $outputChars);
+
+            if ($coinsCost > 0) {
+                $okQuota = \app\models\ApiKey::consumeQuota($apiKeyId, (int)ceil($coinsCost));
+                if (!$okQuota) {
+                    $errMsg = 'API Key 配额不足';
+                    self::logChannelCall($channelId, $userId, $usedModel, false, $latencyMs, $errMsg, $requestId, $inputChars, $outputChars, (float)$coinsCost, null, $apiKeyId);
+                    return ['success' => false, 'error' => $errMsg];
+                }
+            }
+        } elseif ($actualUser && isset($actualUser['id']) && $totalChars > 0) {
+            $isFreeChannel = (int)($channel['is_free'] ?? 0) === 1;
+
+            [$freeChars, $paidChars] = \app\services\AIBillingService::applyFreeQuota(
+                (int)$actualUser['id'],
+                $totalChars
+            );
+
+            if ($isFreeChannel) {
+                if ($paidChars > 0) {
+                    $coinsCost = self::calculateCoinsCostWithFreeQuota(
+                        $channelId,
+                        $usedModel,
+                        $inputChars,
+                        $outputChars,
+                        $paidChars,
+                        $totalChars
+                    );
+
+                    if ($coinsCost > 0) {
+                        $okTokens = \app\models\UserTokenBalance::consumeTokens(
+                            (int)$actualUser['id'],
+                            (int)$coinsCost,
+                            'ai_generation',
+                            'AI生成消耗（免费额度不足）',
+                            null,
+                            'ai'
+                        );
+                        if (!$okTokens) {
+                            $errMsg = '免费额度不足，且星夜币余额不足';
+                            self::logChannelCall(
+                                $channelId,
+                                (int)$actualUser['id'],
+                                $usedModel,
+                                false,
+                                $latencyMs,
+                                $errMsg,
+                                $requestId,
+                                $inputChars,
+                                $outputChars,
+                                (float)$coinsCost,
+                                null,
+                                null
+                            );
+                            return ['success' => false, 'error' => $errMsg, 'need_recharge' => true];
+                        }
+                    }
+                }
+
+                \app\services\AIBillingService::addUsage(
+                    (int)$actualUser['id'],
+                    $freeChars,
+                    $paidChars
+                );
+            } else {
+                $coinsCost = self::calculateCoinsCost(
+                    $channelId,
+                    $usedModel,
+                    $inputChars,
+                    $outputChars
+                );
+
+                if ($coinsCost > 0) {
+                    $okTokens = \app\models\UserTokenBalance::consumeTokens(
+                        (int)$actualUser['id'],
+                        (int)$coinsCost,
+                        'ai_generation',
+                        'AI生成消耗',
+                        null,
+                        'ai'
+                    );
+                    if (!$okTokens) {
+                        $errMsg = '星夜币余额不足';
+                        self::logChannelCall(
+                            $channelId,
+                            (int)$actualUser['id'],
+                            $usedModel,
+                            false,
+                            $latencyMs,
+                            $errMsg,
+                            $requestId,
+                            $inputChars,
+                            $outputChars,
+                            (float)$coinsCost,
+                            null,
+                            null
+                        );
+                        return ['success' => false, 'error' => $errMsg, 'need_recharge' => true];
+                    }
+                }
+
+                \app\services\AIBillingService::addUsage(
+                    (int)$actualUser['id'],
+                    0,
+                    $totalChars
+                );
+            }
+        }
+
+        self::logChannelCall($channelId, $userId, $usedModel, true, $latencyMs, null, $requestId, $inputChars, $outputChars, (float)$coinsCost, null, $apiKeyId);
+        ChannelSelectorService::recordSuccess($channelId, $latencyMs);
+
+        return [
+            'success' => true,
+            'content' => $fullContent,
+            'channel_id' => $channelId,
+            'model' => $usedModel,
+            'coins_cost' => $coinsCost,
+            'free_chars' => $freeChars,
+            'paid_chars' => $paidChars,
+        ];
+    }
+
+    /**
+     * 调用AI生成文本
+     * 
+     * @param string $prompt 提示词
+     * @param string|null $model 模型名称
+     * @param array|null $user 用户信息
+     * @param array|null $apiKeyInfo API密钥信息（从 ApiKeyAuthService 验证后返回的数组）
+     * @param int|null $userCustomChannelId 用户指定的自定义渠道ID
+     * @param int $maxRetries 最大重试次数
+     * @return array
+     */
+    private static function callAI(
+        string $prompt,
+        ?string $model = null,
+        ?array $user = null,
+        ?array $apiKeyInfo = null,
+        ?int $userCustomChannelId = null,
+        int $maxRetries = 3
+    ): array {
+        if ($user === null && isset($_SESSION['user_logged_in'], $_SESSION['user_id']) && $_SESSION['user_logged_in']) {
+            $u = User::find((int)$_SESSION['user_id']);
+            if (is_array($u) && isset($u['id'])) {
+                $user = $u;
+            }
+        }
+
+        $startTime = microtime(true);
+        $requestId = uniqid('req_', true);
+        $attempt = 0;
+        $lastError = null;
+
+        if ($apiKeyInfo === null && PHP_SAPI !== 'cli') {
+            try {
+                $maybeKey = ApiKeyAuthService::extractApiKeyFromRequest();
+                if ($maybeKey) {
+                    $clientIp = ApiKeyAuthService::getClientIp();
+                    $apiKeyInfo = ApiKeyAuthService::validateApiKey($maybeKey, $clientIp);
+                    if (empty($apiKeyInfo['valid'])) {
+                        return ['success' => false, 'error' => $apiKeyInfo['message'] ?? 'API Key 无效'];
+                    }
+                }
+            } catch (\Throwable $e) {
+                // 忽略提取失败，继续走用户模式
+            }
+        }
+
+        if ($apiKeyInfo && isset($apiKeyInfo['api_key']) && is_array($apiKeyInfo['api_key'])) {
+            $keyArr = $apiKeyInfo['api_key'];
+            if (!$model && !empty($keyArr['models']) && is_array($keyArr['models'])) {
+                $model = (string)($keyArr['models'][0] ?? '');
+            }
+            if ($model && !ApiKeyAuthService::checkModelAccess($keyArr, $model)) {
+                return ['success' => false, 'error' => '无权使用此模型'];
+            }
+            $rate = ApiKeyAuthService::checkRateLimit((int)($keyArr['id'] ?? 0));
+            if (empty($rate['allowed'])) {
+                return ['success' => false, 'error' => $rate['message'] ?? '请求频率超限', 'http_code' => 429];
+            }
+        }
+
+        while ($attempt < $maxRetries) {
+            $attempt++;
+
+            try {
+                $actualUser = $apiKeyInfo && isset($apiKeyInfo['user']) ? $apiKeyInfo['user'] : $user;
+                $apiKey = $apiKeyInfo && isset($apiKeyInfo['api_key']) ? $apiKeyInfo['api_key'] : null;
+
+                $channel = ChannelSelectorService::selectChannel(
+                    $model,
+                    $actualUser,
+                    $apiKey,
+                    $userCustomChannelId
+                );
+
+                if (!$channel) {
+                    if ($actualUser && ChannelSelectorService::hasFreeQuota($actualUser)) {
+                        return ['success' => false, 'error' => '您还有免费额度，但没有可用的免费渠道，请稍后再试'];
+                    }
+
+                    $anyChannel = ChannelSelectorService::selectChannel(
+                        null,
+                        $actualUser,
+                        $apiKey,
+                        $userCustomChannelId
+                    );
+                    if ($model && $anyChannel) {
+                        return [
+                            'success' => false,
+                            'error' => '所选模型未匹配到任何启用的AI渠道，请在后台「AI渠道」为渠道配置可用模型（models_text）或更换模型'
+                        ];
+                    }
+
+                    return [
+                        'success' => false,
+                        'error' => '没有可用的AI渠道：请检查是否已在后台「AI渠道」启用渠道并配置 key/base_url，且当前账号具备免费额度或付费权限'
+                    ];
+                }
+
+                if (!$model) {
+                    $modelsText = $channel['models_text'] ?? '';
+                    if ($modelsText) {
+                        $models = array_filter(array_map('trim', explode("\n", $modelsText)));
+                        $model = $models[0] ?? 'gpt-3.5-turbo';
+                    } else {
+                        $model = 'gpt-3.5-turbo';
+                    }
+                }
+
+                $result = \app\services\Ai\OpenAIChannelClient::chatWithChannel($prompt, $channel, [
+                    'model' => $model,
+                    'max_tokens' => 4000,
+                    'temperature' => 0.7,
+                    'timeout' => 60,
+                ]);
+
+                $latencyMs = (int)((microtime(true) - $startTime) * 1000);
+                $inputChars = mb_strlen($prompt, 'UTF-8');
+                $userId = $actualUser['id'] ?? null;
+                $apiKeyId = $apiKey ? ($apiKey['id'] ?? null) : null;
+                $channelId = (int)($result['data']['channel_id'] ?? $channel['id']);
+                $usedModel = (string)($result['data']['model'] ?? $model);
+
+                if (($result['code'] ?? null) !== 0) {
+                    $lastError = (string)($result['message'] ?? 'AI 请求失败，请稍后重试');
+                    self::logChannelCall($channelId, $userId, $usedModel, false, $latencyMs, $lastError, $requestId, $inputChars, 0, 0, null, $apiKeyId);
+
+                    if ($attempt < $maxRetries) {
+                        $failoverChannel = ChannelSelectorService::failover($channelId, $usedModel, $actualUser, $apiKey);
+                        if ($failoverChannel) {
+                            continue;
+                        }
+                    }
+
+                    return ['success' => false, 'error' => $lastError];
+                }
+
+                $content = (string)($result['data']['content'] ?? '');
+                if ($content === '') {
+                    $lastError = 'AI 返回数据格式异常，请稍后重试';
+                    self::logChannelCall($channelId, $userId, $usedModel, false, $latencyMs, $lastError, $requestId, $inputChars, 0, 0, null, $apiKeyId);
+                    return ['success' => false, 'error' => $lastError];
+                }
+
+                $outputChars = mb_strlen($content, 'UTF-8');
+                $coinsCost = 0;
+                $freeChars = 0;
+                $paidChars = 0;
+                $totalChars = $inputChars + $outputChars;
+
+                if ($apiKeyId && $totalChars > 0) {
+                    $coinsCost = self::calculateCoinsCost($channelId, $usedModel, $inputChars, $outputChars);
+
+                    if ($coinsCost > 0) {
+                        $ok = \app\models\ApiKey::consumeQuota($apiKeyId, (int)ceil($coinsCost));
+                        if (!$ok) {
+                            $lastError = 'API Key 配额不足';
+                            self::logChannelCall($channelId, $userId, $usedModel, false, $latencyMs, $lastError, $requestId, $inputChars, $outputChars, (float)$coinsCost, null, $apiKeyId);
+                            return ['success' => false, 'error' => $lastError];
+                        }
+                    }
+                } elseif ($actualUser && isset($actualUser['id']) && $totalChars > 0) {
+                    $isFreeChannel = (int)($channel['is_free'] ?? 0) === 1;
+                    [$freeChars, $paidChars] = \app\services\AIBillingService::applyFreeQuota(
+                        (int)$actualUser['id'],
+                        $totalChars
+                    );
+                    $coinsCost = 0;
+
+                    if ($isFreeChannel) {
+                        if ($paidChars > 0) {
+                            $coinsCost = self::calculateCoinsCostWithFreeQuota(
+                                $channelId,
+                                $usedModel,
+                                $inputChars,
+                                $outputChars,
+                                $paidChars,
+                                $totalChars
+                            );
+
+                            if ($coinsCost > 0) {
+                                $ok = \app\models\UserTokenBalance::consumeTokens(
+                                    (int)$actualUser['id'],
+                                    (int)$coinsCost,
+                                    'ai_generation',
+                                    'AI生成消耗（免费额度不足）',
+                                    null,
+                                    'ai'
+                                );
+                                if (!$ok) {
+                                    $lastError = '免费额度不足，且星夜币余额不足';
+                                    self::logChannelCall(
+                                        $channelId,
+                                        (int)$actualUser['id'],
+                                        $usedModel,
+                                        false,
+                                        $latencyMs,
+                                        $lastError,
+                                        $requestId,
+                                        $inputChars,
+                                        $outputChars,
+                                        (float)$coinsCost,
+                                        null,
+                                        null
+                                    );
+                                    return ['success' => false, 'error' => $lastError, 'need_recharge' => true];
+                                }
+                            }
+                        }
+
+                        \app\services\AIBillingService::addUsage(
+                            (int)$actualUser['id'],
+                            $freeChars,
+                            $paidChars
+                        );
+                    } else {
+                        $coinsCost = self::calculateCoinsCost(
+                            $channelId,
+                            $usedModel,
+                            $inputChars,
+                            $outputChars
+                        );
+
+                        if ($coinsCost > 0) {
+                            $ok = \app\models\UserTokenBalance::consumeTokens(
+                                (int)$actualUser['id'],
+                                (int)$coinsCost,
+                                'ai_generation',
+                                'AI生成消耗',
+                                null,
+                                'ai'
+                            );
+                            if (!$ok) {
+                                $lastError = '星夜币余额不足';
+                                self::logChannelCall(
+                                    $channelId,
+                                    (int)$actualUser['id'],
+                                    $usedModel,
+                                    false,
+                                    $latencyMs,
+                                    $lastError,
+                                    $requestId,
+                                    $inputChars,
+                                    $outputChars,
+                                    (float)$coinsCost,
+                                    null,
+                                    null
+                                );
+                                return ['success' => false, 'error' => $lastError, 'need_recharge' => true];
+                            }
+                        }
+
+                        \app\services\AIBillingService::addUsage(
+                            (int)$actualUser['id'],
+                            0,
+                            $totalChars
+                        );
+                    }
+                }
+
+                self::logChannelCall($channelId, $userId, $usedModel, true, $latencyMs, null, $requestId, $inputChars, $outputChars, (float)$coinsCost, null, $apiKeyId);
+                ChannelSelectorService::recordSuccess($channelId, $latencyMs);
+
+                return [
+                    'success' => true,
+                    'content' => $content,
+                    'usage' => $result['data']['usage'] ?? null,
+                    'channel_id' => $channelId,
+                    'model' => $usedModel,
+                    'coins_cost' => $coinsCost,
+                    'free_chars' => $freeChars,
+                    'paid_chars' => $paidChars,
+                ];
+            } catch (\Exception $e) {
+                $lastError = $e->getMessage();
+                error_log('NovelAIService::callAI exception: ' . $lastError);
+
+                if ($attempt >= $maxRetries) {
+                    return ['success' => false, 'error' => $lastError];
+                }
+
+                if (isset($channel)) {
+                    $channelId = (int)($channel['id'] ?? 0);
+                    $failoverChannel = ChannelSelectorService::failover($channelId, $model, $actualUser ?? null, $apiKey ?? null);
+                    if ($failoverChannel) {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        return ['success' => false, 'error' => $lastError ?? 'AI调用失败，已重试' . $maxRetries . '次'];
+    }
+
+    /**
+     * 计算星夜币消耗（API Key 调用场景）
+     * 如果没有手动配置定价，会尝试通过 ModelPriceService 自动推断并生成价格
+     */
+    private static function calculateCoinsCost(int $channelId, string $modelName, int $inputChars, int $outputChars): float
+    {
+        try {
+            // 优先使用已有配置；没有则自动推断并创建
+            $price = \app\services\ModelPriceService::getOrCreatePrice($channelId, $modelName);
+            if (!$price) {
+                return 0.0; // 无法识别价格时，不扣费，留待后台人工配置
+            }
+
+            $inputPricePer1k = (float)($price['input_coin_per_1k'] ?? 0);
+            $outputPricePer1k = (float)($price['output_coin_per_1k'] ?? 0);
+
+            $inputCost = ($inputChars / 1000.0) * $inputPricePer1k;
+            $outputCost = ($outputChars / 1000.0) * $outputPricePer1k;
+
+            return round($inputCost + $outputCost, 4);
+        } catch (\Exception $e) {
+            error_log('NovelAIService::calculateCoinsCost error: ' . $e->getMessage());
+            return 0.0;
+        }
+    }
+
+    /**
+     * 记录渠道调用日志
+     */
+    private static function logChannelCall(
+        int $channelId,
+        ?int $userId,
+        ?string $modelName,
+        bool $success,
+        int $latencyMs,
+        ?string $errorMessage,
+        string $requestId,
+        int $inputChars,
+        int $outputChars,
+        float $starryNightCoinsCost,
+        ?int $freeChars = null,
+        ?int $apiKeyId = null
+    ): void {
+        try {
+            $pdo = \app\services\Database::pdo();
+            $prefix = \app\services\Database::prefix();
+            
+            // 检查是否有 api_key_id 字段（如果迁移已执行）
+            $hasApiKeyId = false;
+            try {
+                $checkStmt = $pdo->query("SHOW COLUMNS FROM `{$prefix}ai_channel_call_logs` LIKE 'api_key_id'");
+                $hasApiKeyId = $checkStmt->rowCount() > 0;
+            } catch (\Exception $e) {
+                // 忽略错误
+            }
+
+            if ($hasApiKeyId) {
+                $sql = "INSERT INTO `{$prefix}ai_channel_call_logs` 
+                        (channel_id, user_id, api_key_id, model_name, endpoint, success, latency_ms, 
+                         error_message, request_id, input_chars, output_chars, starry_night_coins_cost, request_ip, created_at)
+                        VALUES 
+                        (:channel_id, :user_id, :api_key_id, :model_name, :endpoint, :success, :latency_ms,
+                         :error_message, :request_id, :input_chars, :output_chars, :starry_night_coins_cost, :request_ip, NOW())";
+                
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([
+                    ':channel_id' => $channelId,
+                    ':user_id' => $userId,
+                    ':api_key_id' => $apiKeyId,
+                    ':model_name' => $modelName,
+                    ':endpoint' => 'chat/completions',
+                    ':success' => $success ? 1 : 0,
+                    ':latency_ms' => $latencyMs,
+                    ':error_message' => $errorMessage,
+                    ':request_id' => $requestId,
+                    ':input_chars' => $inputChars,
+                    ':output_chars' => $outputChars,
+                    ':starry_night_coins_cost' => $starryNightCoinsCost,
+                    ':request_ip' => $_SERVER['REMOTE_ADDR'] ?? null,
+                ]);
+            } else {
+                $sql = "INSERT INTO `{$prefix}ai_channel_call_logs` 
+                        (channel_id, user_id, model_name, endpoint, success, latency_ms, 
+                         error_message, request_id, input_chars, output_chars, starry_night_coins_cost, request_ip, created_at)
+                        VALUES 
+                        (:channel_id, :user_id, :model_name, :endpoint, :success, :latency_ms,
+                         :error_message, :request_id, :input_chars, :output_chars, :starry_night_coins_cost, :request_ip, NOW())";
+                
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([
+                    ':channel_id' => $channelId,
+                    ':user_id' => $userId,
+                    ':model_name' => $modelName,
+                    ':endpoint' => 'chat/completions',
+                    ':success' => $success ? 1 : 0,
+                    ':latency_ms' => $latencyMs,
+                    ':error_message' => $errorMessage,
+                    ':request_id' => $requestId,
+                    ':input_chars' => $inputChars,
+                    ':output_chars' => $outputChars,
+                    ':starry_night_coins_cost' => $starryNightCoinsCost,
+                    ':request_ip' => $_SERVER['REMOTE_ADDR'] ?? null,
+                ]);
+            }
+            
+            // 成功写入日志后，清除统计缓存（异步，避免阻塞）
+            try {
+                \app\services\AIChannelStatsService::clearStatsCache();
+            } catch (\Exception $e) {
+                // 忽略清除缓存的错误，不影响主流程
+                error_log('NovelAIService::logChannelCall clearStatsCache error: ' . $e->getMessage());
+            }
+        } catch (\Exception $e) {
+            error_log('NovelAIService::logChannelCall error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 应用每日免费额度，返回 [freeChars, paidChars]
+     */
+    private static function applyFreeQuota(int $userId, int $totalChars): array
+    {
+        $limits = UserLimit::getLimitsByUserId($userId);
+        $dailyLimit = (int)($limits['daily_word_limit'] ?? 0);
+
+        if ($dailyLimit <= 0) {
+            return [0, $totalChars];
+        }
+
+        $today = AIFreeQuotaService::getQuotaDate();
+        $usage = UserAIDailyUsage::getOrCreate($userId, $today);
+        $used = (int)($usage['free_used_chars'] ?? 0);
+        $remaining = max(0, $dailyLimit - $used);
+
+        $free = min($remaining, $totalChars);
+        $paid = max(0, $totalChars - $free);
+
+        return [$free, $paid];
+    }
+
+    /**
+     * 根据模型价格计算星夜币消耗（向上取整，最小为1）
+     */
+    private static function calculateCoinsCostWithFreeQuota(int $channelId, string $modelName, int $inputChars, int $outputChars, int $paidChars, int $totalChars): float
+    {
+        // 优先使用已有配置；没有则自动推断并创建
+        $price = \app\services\ModelPriceService::getOrCreatePrice($channelId, $modelName);
+        if (!$price) {
+            return 0;
+        }
+
+        $inputPer1k = (float)($price['input_coin_per_1k'] ?? 0);
+        $outputPer1k = (float)($price['output_coin_per_1k'] ?? 0);
+
+        $baseCost = ($inputChars / 1000.0) * $inputPer1k + ($outputChars / 1000.0) * $outputPer1k;
+        if ($totalChars > 0 && $paidChars > 0 && $paidChars < $totalChars) {
+            $baseCost = $baseCost * ($paidChars / $totalChars);
+        }
+        $costInt = (int)ceil($baseCost);
+        return max(0, $costInt);
     }
 
     /**
      * 续写小说
      */
-    public static function continueWriting(array $params): array
+    public static function continueWriting(array $params, ?array $apiKeyInfo = null): array
     {
         $context = $params['context'] ?? '';
         $characters = $params['characters'] ?? '';
@@ -115,13 +808,13 @@ class NovelAIService
         if ($style) $prompt .= "【风格要求】：{$style}\n";
         $prompt .= "请继续创作 {$wordCount} 字的内容，保持风格统一，情节连贯。";
 
-        return self::callAI($prompt);
+        return self::callAI($prompt, $params['model'] ?? null, null, $apiKeyInfo);
     }
 
     /**
      * 改写小说
      */
-    public static function rewrite(array $params): array
+    public static function rewrite(array $params, ?array $apiKeyInfo = null): array
     {
         $content = $params['content'] ?? '';
         $requirements = $params['requirements'] ?? '';
@@ -131,13 +824,13 @@ class NovelAIService
         $prompt .= "【改写要求】：{$requirements}\n";
         $prompt .= "请保持原意，但按照要求进行改写。";
 
-        return self::callAI($prompt);
+        return self::callAI($prompt, $params['model'] ?? null, null, $apiKeyInfo);
     }
 
     /**
      * 扩写小说
      */
-    public static function expand(array $params): array
+    public static function expand(array $params, ?array $apiKeyInfo = null): array
     {
         $content = $params['content'] ?? '';
         $targetWords = (int)($params['target_words'] ?? 1000);
@@ -148,13 +841,13 @@ class NovelAIService
         if ($direction) $prompt .= "【扩写方向】：{$direction}\n";
         $prompt .= "请保持风格统一，增加细节描写和情节展开。";
 
-        return self::callAI($prompt);
+        return self::callAI($prompt, $params['model'] ?? null, null, $apiKeyInfo);
     }
 
     /**
      * 润色小说
      */
-    public static function polish(array $params): array
+    public static function polish(array $params, ?array $apiKeyInfo = null): array
     {
         $content = $params['content'] ?? '';
         $style = $params['style'] ?? '';
@@ -164,13 +857,13 @@ class NovelAIService
         if ($style) $prompt .= "【风格要求】：{$style}\n";
         $prompt .= "请保持原意和情节，但提升文字表达和可读性。";
 
-        return self::callAI($prompt);
+        return self::callAI($prompt, $params['model'] ?? null, null, $apiKeyInfo);
     }
 
     /**
      * 生成小说大纲
      */
-    public static function generateOutline(array $params): array
+    public static function generateOutline(array $params, ?array $apiKeyInfo = null): array
     {
         $genre = $params['genre'] ?? '';
         $type = $params['type'] ?? '';
@@ -194,7 +887,7 @@ class NovelAIService
         $prompt .= "要求：结构完整、逻辑清晰、冲突设置合理。\n";
         $prompt .= "请以JSON格式返回，包含上述所有内容。";
 
-        $result = self::callAI($prompt);
+        $result = self::callAI($prompt, $params['model'] ?? null, null, $apiKeyInfo);
         if ($result['success']) {
             // 尝试解析JSON
             $json = json_decode($result['content'], true);
@@ -208,7 +901,7 @@ class NovelAIService
     /**
      * 生成角色设定
      */
-    public static function generateCharacter(array $params): array
+    public static function generateCharacter(array $params, ?array $apiKeyInfo = null, ?int $userCustomChannelId = null): array
     {
         $roleType = $params['role_type'] ?? 'other';
         $storyBackground = $params['story_background'] ?? '';
@@ -239,7 +932,7 @@ class NovelAIService
         $prompt .= "要求：立体丰满、有成长空间、符合故事逻辑。\n";
         $prompt .= "请以JSON格式返回，包含上述所有内容。";
 
-        $result = self::callAI($prompt);
+        $result = self::callAI($prompt, $params['model'] ?? null, null, $apiKeyInfo, $userCustomChannelId, 3);
         if ($result['success']) {
             // 尝试解析JSON
             $json = json_decode($result['content'], true);
@@ -247,6 +940,69 @@ class NovelAIService
                 $result['character'] = $json;
             }
         }
+        return $result;
+    }
+
+    /**
+     * 生成角色图片提示词
+     * 
+     * @param array $params
+     *   - character_data: array 角色数据（包含name, appearance, personality等）
+     *   - style: string|null 图片风格（可选）
+     * @param array|null $apiKeyInfo
+     * @return array
+     */
+    public static function generateCharacterImagePrompt(array $params, ?array $apiKeyInfo = null): array
+    {
+        $characterData = $params['character_data'] ?? [];
+        $style = $params['style'] ?? 'anime';
+        
+        $name = $characterData['name'] ?? '角色';
+        $appearance = $characterData['appearance'] ?? '';
+        $personality = $characterData['personality'] ?? '';
+        $roleType = $characterData['role_type'] ?? 'other';
+        
+        $roleTypeMap = [
+            'protagonist' => '主角',
+            'supporting' => '配角',
+            'antagonist' => '反派',
+            'other' => '其他'
+        ];
+        $roleTypeName = $roleTypeMap[$roleType] ?? '其他';
+        
+        $prompt = "你是一位专业的AI图片生成提示词专家。请根据以下角色信息生成详细的图片生成提示词（prompt）：\n\n";
+        $prompt .= "【角色名称】：{$name}\n";
+        $prompt .= "【角色类型】：{$roleTypeName}\n";
+        if ($appearance) {
+            $prompt .= "【外貌描写】：{$appearance}\n";
+        }
+        if ($personality) {
+            $personalityText = is_array($personality) ? implode('、', $personality) : $personality;
+            $prompt .= "【性格特点】：{$personalityText}\n";
+        }
+        
+        $prompt .= "\n请生成一个详细的英文图片生成提示词，要求：\n";
+        $prompt .= "1. 风格：{$style}风格，高质量，精细细节\n";
+        $prompt .= "2. 包含角色的外貌特征（发型、发色、眼睛、服装、身材等）\n";
+        $prompt .= "3. 体现角色的性格特点（表情、姿态、氛围）\n";
+        $prompt .= "4. 添加合适的背景和环境\n";
+        $prompt .= "5. 使用专业的AI图片生成术语（如：masterpiece, best quality, detailed等）\n";
+        $prompt .= "6. 提示词长度控制在200-300个英文单词\n";
+        $prompt .= "7. 格式：直接输出提示词，不要添加其他说明\n\n";
+        $prompt .= "请直接输出图片生成提示词：";
+        
+        $result = self::callAI($prompt, $params['model'] ?? null, null, $apiKeyInfo);
+        
+        if ($result['success']) {
+            // 清理提示词，移除可能的说明文字
+            $imagePrompt = trim($result['content']);
+            // 移除可能的引号
+            $imagePrompt = trim($imagePrompt, '"\'');
+            // 移除可能的"提示词："等前缀
+            $imagePrompt = preg_replace('/^(提示词|Prompt|prompt)[：:]\s*/i', '', $imagePrompt);
+            $result['image_prompt'] = trim($imagePrompt);
+        }
+        
         return $result;
     }
 

@@ -114,6 +114,56 @@ $isAjax = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && $_SERVER['HTTP_X_REQUESTED
                                 </label>
                             </div>
                         </div>
+
+                        <!-- VIP / 会员等级调整 -->
+                        <div class="user-form-group">
+                            <label class="user-form-label">VIP（会员等级）</label>
+                            <?php
+                                $currentLevelId = (int)($currentMembership['level_id'] ?? 0);
+                                $currentEndDate = $currentMembership['end_date'] ?? '';
+                                $currentEndDateValue = '';
+                                if (!empty($currentEndDate)) {
+                                    try { $currentEndDateValue = date('Y-m-d', strtotime($currentEndDate)); } catch (\Throwable $e) { $currentEndDateValue = ''; }
+                                }
+                            ?>
+                            <select class="user-form-input" name="membership_level_id">
+                                <option value="0" <?= $currentLevelId === 0 ? 'selected' : '' ?>>普通用户（无VIP）</option>
+                                <?php foreach (($membershipLevels ?? []) as $lvl): ?>
+                                    <?php $lvlId = (int)($lvl['id'] ?? 0); ?>
+                                    <option value="<?= $lvlId ?>" <?= $lvlId === $currentLevelId ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($lvl['name'] ?? ('等级#' . $lvlId)) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <span class="user-form-hint">选择“普通用户”将取消当前VIP；选择等级会创建新的VIP记录</span>
+                        </div>
+
+                        <div class="user-form-group">
+                            <label class="user-form-label">VIP到期日（可选）</label>
+                            <input type="date" class="user-form-input" name="membership_end_date" value="<?= htmlspecialchars($currentEndDateValue) ?>">
+                            <span class="user-form-hint">留空表示不设置到期日</span>
+                        </div>
+
+                        <!-- AI 免费额度（每日字符） -->
+                        <?php
+                            $dailyLimitValue = (int)($limits['daily_word_limit'] ?? \app\services\AIFreeQuotaService::getFreeDailyDefault());
+                            $dailyOverrideValue = (int)($limits['daily_word_limit_override'] ?? 0);
+                            $dailyMaxValue = (int)\app\services\AIFreeQuotaService::getFreeDailyMax();
+                            $resetTimeValue = \app\services\AIFreeQuotaService::getResetTime();
+                        ?>
+                        <div class="user-form-group">
+                            <label class="user-form-label">免费额度来源</label>
+                            <label style="display:flex;align-items:center;gap:10px;">
+                                <input type="checkbox" name="daily_word_limit_override" value="1" <?= $dailyOverrideValue === 1 ? 'checked' : '' ?>>
+                                <span>固定使用此处“每日免费额度”（不随会员等级变化）</span>
+                            </label>
+                            <span class="user-form-hint">不勾选时：若用户是VIP且会员等级 `quota_json` 配置了 `ai_daily`，则优先按会员等级额度。</span>
+                        </div>
+                        <div class="user-form-group">
+                            <label class="user-form-label">每日免费额度（字符）</label>
+                            <input type="number" class="user-form-input" name="daily_word_limit" min="0" max="<?= (int)$dailyMaxValue ?>" value="<?= htmlspecialchars((string)$dailyLimitValue) ?>" placeholder="例如：10000">
+                            <span class="user-form-hint">用于免费渠道的“今日额度”。最大允许值：<?= (int)$dailyMaxValue ?>；刷新时间：每日 <?= htmlspecialchars($resetTimeValue) ?>。</span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -234,6 +284,12 @@ function togglePassword() {
 .user-form-page {
     padding: 24px;
     max-width: 100%;
+}
+
+/* 在弹窗中显示“编辑用户”时，让表单更贴合弹窗尺寸，减少滚动条 */
+.modal-body .user-form-container {
+    max-width: 100%;
+    padding: 16px 16px 12px;
 }
 
 /* 页面头部 */
@@ -377,6 +433,37 @@ function togglePassword() {
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 10px;
     transition: all 0.2s ease;
+}
+
+/* 弹窗（Modal xl）里会被 modal.css 放大 input/label，这里强制覆盖回正常字号 */
+.modal--xl .modal-body .user-form-label {
+    font-size: 0.875rem;
+    margin-bottom: 8px;
+    font-weight: 500;
+}
+
+.modal--xl .modal-body .user-form-hint {
+    font-size: 0.75rem;
+    margin-top: 6px;
+}
+
+.modal--xl .modal-body .user-form-input,
+.modal--xl .modal-body .user-form-textarea,
+.modal--xl .modal-body .user-form-container input,
+.modal--xl .modal-body .user-form-container textarea,
+.modal--xl .modal-body .user-form-container select {
+    font-size: 0.9rem;
+    padding: 10px 14px;
+    line-height: 1.5;
+}
+
+.modal--xl .modal-body .user-form-textarea {
+    min-height: 100px;
+}
+
+.modal--xl .modal-body .user-status-option,
+.modal--xl .modal-body .user-gender-option {
+    padding: 10px 14px;
 }
 
 .user-form-input:focus,
@@ -523,6 +610,16 @@ function togglePassword() {
     -webkit-backdrop-filter: blur(20px) saturate(180%);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 16px;
+}
+
+/* 弹窗中的表单操作栏和按钮再稍微压缩，避免占用过多垂直空间 */
+.modal-body .user-form-actions {
+    padding: 14px 16px;
+}
+
+.modal-body .user-form-actions .crm-btn-v2 {
+    padding: 6px 14px;
+    font-size: 0.85rem;
 }
 
 /* 响应式设计 */

@@ -46,7 +46,7 @@ class CreationCommunity
         $pdo = Database::pdo();
         $prefix = Database::prefix();
         
-        $sql = "SELECT p.*, u.username as user_name, u.avatar as user_avatar
+        $sql = "SELECT p.*, u.username as user_name
                 FROM `{$prefix}creation_community` p 
                 LEFT JOIN `{$prefix}users` u ON p.user_id = u.id 
                 WHERE p.id = :id";
@@ -109,7 +109,7 @@ class CreationCommunity
         
         // 获取数据
         $offset = ($page - 1) * $perPage;
-        $sql = "SELECT p.*, u.username as user_name, u.avatar as user_avatar
+        $sql = "SELECT p.*, u.username as user_name
                 FROM `{$prefix}creation_community` p 
                 LEFT JOIN `{$prefix}users` u ON p.user_id = u.id 
                 WHERE {$whereClause} 
@@ -286,7 +286,7 @@ class CreationCommunity
         $pdo = Database::pdo();
         $prefix = Database::prefix();
         
-        $where = ["status = 'published'"];
+        $where = ["p.status = 'published'"];
         $params = [];
         
         if ($type) {
@@ -296,7 +296,7 @@ class CreationCommunity
         
         $whereClause = implode(' AND ', $where);
         
-        $sql = "SELECT p.*, u.username as user_name, u.avatar as user_avatar
+        $sql = "SELECT p.*, u.username as user_name
                 FROM `{$prefix}creation_community` p 
                 LEFT JOIN `{$prefix}users` u ON p.user_id = u.id 
                 WHERE {$whereClause} 
@@ -328,7 +328,7 @@ class CreationCommunity
         $pdo = Database::pdo();
         $prefix = Database::prefix();
         
-        $sql = "SELECT p.*, u.username as user_name, u.avatar as user_avatar
+        $sql = "SELECT p.*, u.username as user_name
                 FROM `{$prefix}creation_community` p 
                 LEFT JOIN `{$prefix}users` u ON p.user_id = u.id 
                 WHERE p.status = 'published' AND p.is_pinned = 1 
@@ -385,22 +385,40 @@ class CreationCommunity
         $pdo = Database::pdo();
         $prefix = Database::prefix();
         
-        $sql = "SELECT tag, COUNT(*) as usage_count
-                FROM (
-                    SELECT TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(tags, ',', n), ',', -1)) as tag
-                    FROM `{$prefix}creation_community` 
-                    WHERE tags IS NOT NULL AND tags != '[]' 
-                    AND status = 'published'
-                ) as tag_counts
-                WHERE tag != ''
-                GROUP BY tag 
-                ORDER BY usage_count DESC 
-                LIMIT :limit";
+        // 获取所有包含标签的帖子
+        $sql = "SELECT tags FROM `{$prefix}creation_community` 
+                WHERE tags IS NOT NULL 
+                AND tags != '[]' 
+                AND tags != ''
+                AND status = 'published'";
         
-        $stmt = $pdo->prepare($sql);
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->execute();
+        $stmt = $pdo->query($sql);
+        $posts = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // 统计标签使用次数
+        $tagCounts = [];
+        foreach ($posts as $post) {
+            $tags = json_decode($post['tags'], true);
+            if (is_array($tags)) {
+                foreach ($tags as $tag) {
+                    $tag = trim($tag);
+                    if (!empty($tag)) {
+                        $tagCounts[$tag] = ($tagCounts[$tag] ?? 0) + 1;
+                    }
+                }
+            }
+        }
+        
+        // 排序并限制数量
+        arsort($tagCounts);
+        $result = [];
+        $count = 0;
+        foreach ($tagCounts as $tag => $usageCount) {
+            if ($count >= $limit) break;
+            $result[] = ['tag' => $tag, 'usage_count' => $usageCount];
+            $count++;
+        }
+        
+        return $result;
     }
 }

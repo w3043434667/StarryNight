@@ -77,13 +77,12 @@ class FrontendConfig
     public const PATH_THEME_WEB = '/web';
     public const PATH_THEME_ASSETS = 'assets';
     public const PATH_THEME_CSS = 'assets/css';
-    public const PATH_THEME_JS = 'assets/js';
     public const PATH_THEME_IMAGES = 'assets/images';
     public const PATH_THEME_TEMPLATES = 'templates';
     public const PATH_THEME_LANGUAGE = 'language';
     
     // 前端静态资源版本号，每次改动样式/脚本时可手动递增，避免浏览器缓存老文件
-    public const CACHE_VERSION = '20260227';
+    public const CACHE_VERSION = '20260304';
     public const CACHE_VERSION_PARAM = 'v';
     
     public const LANG_ZH_CN = 'zh-cn';
@@ -110,8 +109,9 @@ class FrontendConfig
     
     /**
      * 需要隐藏用户中心左侧菜单的页面标识列表
+     * 说明：这些页面仅使用顶部导航，不显示左侧菜单栏
      */
-    public const USER_CENTER_HIDE_MENU_PAGES = ['profile', 'community', 'dashboard'];
+    public const USER_CENTER_HIDE_MENU_PAGES = ['profile', 'community', 'dashboard', 'api_settings'];
     
     public static function shouldHideUserCenterMenu(string $currentPage): bool
     {
@@ -188,16 +188,16 @@ class FrontendConfig
     }
     
     /**
-     * 获取主题JS URL
+     * 获取主题JS URL (现在JS文件位于静态资源目录)
      *
      * @param string $jsFile JS文件名 (如 'theme.js', 'components/sidebar.js')
-     * @param string|null $themeId 主题ID
      * @param string|null $version 版本号
      * @return string
      */
-    public static function getThemeJsUrl(string $jsFile, ?string $themeId = null, ?string $version = null): string
+    public static function getThemeJsUrl(string $jsFile, ?string $version = null): string
     {
-        return self::getThemeAssetUrl(self::PATH_THEME_JS . '/' . ltrim($jsFile, '/'), $themeId, $version);
+        $path = self::PATH_STATIC_FRONTEND_WEB_JS . '/' . ltrim($jsFile, '/');
+        return self::getAssetUrl($path, $version);
     }
     
     /**

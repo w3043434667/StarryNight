@@ -1,5 +1,18 @@
 RewriteEngine On
 
+# 禁止直接访问目录（防止目录列表）
+Options -Indexes
+
+# Favicon 处理：如果 favicon.ico 不存在，重定向到 favicon.svg
+RewriteCond %{REQUEST_URI} ^/favicon\.ico$
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^favicon\.ico$ favicon.svg [L]
+
+# 后台管理路由：即使存在 physical 目录 /admin，也强制走 index.php
+# 避免因为 Options -Indexes 导致 /admin/ 目录访问 403
+# 注意：Apache mod_rewrite 只支持 $1..$9，不支持 $0
+RewriteRule ^admin(/.*)?$ index.php/admin$1 [L]
+
 # API 路径
 RewriteCond %{REQUEST_URI} ^/api/
 RewriteRule ^(.*)$ api/v1/index.php/$1 [L]

@@ -5,6 +5,7 @@
  *          $announcementUnreadCount, $tutorialUrl, $user, $isFestive
  */
 use app\config\FrontendConfig;
+use app\models\Setting;
 ?>
 
 <?php
@@ -70,6 +71,9 @@ $avatarColorClass = 'avatar-color-' . $colorIndex;
             </a>
             <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_ANIME_PROJECT_LIST) ?>" class="mode-switch-item">
                 <span class="mode-switch-item-label">动漫制作</span>
+            </a>
+            <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_COVER_GENERATOR) ?>" class="mode-switch-item">
+                <span class="mode-switch-item-label">AI绘画</span>
             </a>
             <div class="mode-switch-divider"></div>
             <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_GENERAL_FEATURES) ?>" class="mode-switch-item">
@@ -195,6 +199,10 @@ $avatarColorClass = 'avatar-color-' . $colorIndex;
                         <?= icon('hard-drive', ['width' => '16', 'height' => '16']) ?>
                         <span>云存储空间</span>
                     </a>
+                    <a href="/user_center/api_settings" class="dropdown-item">
+                        <?= icon('sliders', ['width' => '16', 'height' => '16']) ?>
+                        <span>API &amp; 模型设置</span>
+                    </a>
                     <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_USER_STARRY_NIGHT_CONFIG) ?>" class="dropdown-item">
                         <?= icon('sliders', ['width' => '16', 'height' => '16']) ?>
                         <span>引擎配置</span>
@@ -274,16 +282,18 @@ $avatarColorClass = 'avatar-color-' . $colorIndex;
                     <?php 
                     $dailyLimit = (int)($dropdownLimits['daily_word_limit'] ?? FrontendConfig::USER_CENTER_DAILY_WORD_LIMIT_DEFAULT);
                     $todayUsed = $dropdownTodayConsumed ?? 0;
-                    $tokenBalance = (int)($dropdownTokenBalance['balance'] ?? $user['token_balance'] ?? 0);
+                    // 站内货币名称由后台"基础设置 - 货币名称"控制，余额使用星夜币余额
+                    $currencyName = Setting::get('currency_name') ?: '星夜币';
+                    $tokenBalance = (float)($dropdownTokenBalance['balance'] ?? 0);
                     ?>
                     <div class="dropdown-row">
-                        <span class="dropdown-label">今日额度：</span>
+                        <span class="dropdown-label">今日额度（免费渠道）：</span>
                         <span class="dropdown-value"><?= number_format($todayUsed) ?> / <?= number_format($dailyLimit) ?></span>
                     </div>
                     <div class="dropdown-row">
-                        <span class="dropdown-label">总额度：</span>
-                        <span class="dropdown-value"><?= number_format($tokenBalance) ?></span>
-                        <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_MEMBERSHIP_TOKEN_RECORDS) ?>" class="dropdown-link">详情→</a>
+                        <span class="dropdown-label"><?= htmlspecialchars($currencyName) ?>：</span>
+                        <span class="dropdown-value"><?= number_format($tokenBalance, 0) ?></span>
+                        <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_MEMBERSHIP_RECHARGE) ?>" class="dropdown-link">充值→</a>
                     </div>
                 </div>
                 <div class="dropdown-section">
@@ -325,5 +335,6 @@ $avatarColorClass = 'avatar-color-' . $colorIndex;
         </div>
     </div>
 </header>
+
 </div>
 

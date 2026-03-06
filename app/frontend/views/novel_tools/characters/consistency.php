@@ -13,7 +13,7 @@ use app\config\FrontendConfig;
 $themeManager = new ThemeManager();
 $activeThemeId = $themeManager->getActiveThemeId('web') ?? FrontendConfig::THEME_DEFAULT;
 $themeBasePath = FrontendConfig::getThemePath($activeThemeId);
-$cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_CSS . '/pages/novel-creation.css');
+$cssPath = FrontendConfig::getThemeCssUrl('pages/novel-creation.css', $activeThemeId);
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -54,7 +54,7 @@ $cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_
         </div>
         
         <?php if ($novel_id > 0): ?>
-        <form action="/novel_creation/do_character_consistency_check" method="post">
+        <form action="/novel_creation/character_consistency" method="post">
             <input type="hidden" name="novel_id" value="<?= $novel_id ?>">
             
             <div class="section-row">
@@ -111,7 +111,7 @@ $cssPath = FrontendConfig::getAssetUrl(FrontendConfig::PATH_STATIC_FRONTEND_WEB_
     <script>
         function switchNovel(novelId) {
             if (novelId > 0) {
-                window.location.href = '/novel_creation/character_consistency_check?novel_id=' + novelId;
+                window.location.href = '/novel_creation/character_consistency?novel_id=' + novelId;
             }
         }
         

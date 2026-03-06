@@ -4,6 +4,8 @@ $siteLogoForAuth = (string)($site_logo ?? '');
 $registerEmailEnabled = ($register_email_enabled ?? '1') !== '0';
 $registerPhoneEnabled = ($register_phone_enabled ?? '1') !== '0';
 $registerDefaultMethod = $register_default_method ?? 'email';
+$registerInviteEnabled = ($register_invite_enabled ?? '1') !== '0';
+$initialInviteCode = (string)($invite_code ?? '');
 $showTabs = $registerEmailEnabled && $registerPhoneEnabled;
 $defaultTab = $registerDefaultMethod === 'phone' ? 'phone' : 'email';
 ?>
@@ -119,9 +121,17 @@ $defaultTab = $registerDefaultMethod === 'phone' ? 'phone' : 'email';
                     </div>
                     
                     <?php if ($registerEmailEnabled): ?>
-                    <div class="form-field register-email-field" style="<?= $showTabs && $defaultTab !== 'email' ? 'display:none;' : '' ?>">
-                        <label for="email" class="field-label">邮箱<span style="color:#f97373;"> *</span></label>
-                        <input id="email" type="email" class="field-input" name="email" autocomplete="email" placeholder="请输入邮箱地址" <?= $registerEmailEnabled && !$registerPhoneEnabled ? 'required' : '' ?>>
+                    <div class="form-row register-email-field" style="<?= $showTabs && $defaultTab !== 'email' ? 'display:none;' : '' ?>">
+                        <div class="form-field" style="flex:1;">
+                            <label for="email" class="field-label">邮箱<span style="color:#f97373;"> *</span></label>
+                            <input id="email" type="email" class="field-input" name="email" autocomplete="email" placeholder="请输入邮箱地址" <?= $registerEmailEnabled && !$registerPhoneEnabled ? 'required' : '' ?>>
+                        </div>
+                    <?php if ($registerInviteEnabled): ?>
+                        <div class="form-field" style="flex:1;">
+                            <label for="invite_code" class="field-label">邀请码</label>
+                            <input id="invite_code" type="text" class="field-input" name="invite_code" autocomplete="off" placeholder="请输入邀请码（选填）" value="<?= htmlspecialchars($initialInviteCode) ?>">
+                        </div>
+                    <?php endif; ?>
                     </div>
                     <?php endif; ?>
                     

@@ -5,6 +5,7 @@
  *          $dropdownLimits, $dropdownTodayConsumed, $dropdownTokenBalance, $currentPage
  */
 use app\config\FrontendConfig;
+use app\models\Setting;
 ?>
 
 <!-- LOGO 区域：单独一块 -->
@@ -65,16 +66,18 @@ use app\config\FrontendConfig;
                 <?php 
                 $dailyLimit = (int)($dropdownLimits['daily_word_limit'] ?? FrontendConfig::USER_CENTER_DAILY_WORD_LIMIT_DEFAULT);
                 $todayUsed = $dropdownTodayConsumed ?? 0;
-                $tokenBalance = (int)($dropdownTokenBalance['balance'] ?? $user['token_balance'] ?? 0);
+                // 站内货币名称由后台"基础设置 - 货币名称"控制，余额使用星夜币余额
+                $currencyName = Setting::get('currency_name') ?: '星夜币';
+                $tokenBalance = (float)($dropdownTokenBalance['balance'] ?? 0);
                 ?>
                 <div class="dropdown-row">
-                    <span class="dropdown-label">今日额度：</span>
+                    <span class="dropdown-label">今日额度（免费渠道）：</span>
                     <span class="dropdown-value"><?= number_format($todayUsed) ?> / <?= number_format($dailyLimit) ?></span>
                 </div>
                 <div class="dropdown-row">
-                    <span class="dropdown-label">总额度：</span>
-                    <span class="dropdown-value"><?= number_format($tokenBalance) ?></span>
-                    <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_MEMBERSHIP_TOKEN_RECORDS) ?>" class="dropdown-link">详情→</a>
+                    <span class="dropdown-label"><?= htmlspecialchars($currencyName) ?>：</span>
+                    <span class="dropdown-value"><?= number_format($tokenBalance, 0) ?></span>
+                    <a href="<?= htmlspecialchars(FrontendConfig::ROUTE_MEMBERSHIP_RECHARGE) ?>" class="dropdown-link">充值→</a>
                 </div>
             </div>
             <div class="dropdown-section">

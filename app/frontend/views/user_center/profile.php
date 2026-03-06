@@ -68,6 +68,18 @@ $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
                     <input type="text" name="nickname" class="form-control" value="<?= $h($user['nickname'] ?? '') ?>" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: rgba(255, 255, 255, 0.9); padding: 10px 14px; border-radius: 8px; width: 100%;">
                 </div>
 
+                <!-- 账户资产：星夜币（由后台基础设置-货币名称配置） -->
+                <?php
+                    // 确保使用后台配置的货币名称，如果为空则默认"星夜币"
+                    $currencyLabel = !empty($currencyName) ? $currencyName : '星夜币';
+                    // 确保从 user_token_balance 表获取星夜币余额
+                    $starryBalance = isset($tokenBalance) && isset($tokenBalance['balance']) ? (int)$tokenBalance['balance'] : 0;
+                ?>
+                <div class="form-group">
+                    <label class="form-group-label"><?= $h($currencyLabel) ?></label>
+                    <input type="text" class="form-control" value="<?= number_format($starryBalance) ?>" disabled style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.15); color: rgba(255, 255, 255, 0.9);">
+                </div>
+
                 <div class="form-group" id="password">
                     <label class="form-group-label">新密码 (留空则不修改)</label>
                     <input type="password" name="password" class="form-control" placeholder="输入新密码" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: rgba(255, 255, 255, 0.9); padding: 10px 14px; border-radius: 8px; width: 100%;">
@@ -84,7 +96,7 @@ $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
                 <div class="form-group">
                     <label class="form-group-label">性别</label>
-                    <select name="gender" class="form-control" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: rgba(255, 255, 255, 0.9); padding: 10px 14px; border-radius: 8px; width: 100%;">
+                    <select name="gender" class="form-control uc-select">
                         <option value="" <?= empty($user['gender']) ? 'selected' : '' ?>>未设置</option>
                         <option value="male" <?= ($user['gender'] ?? '') === 'male' ? 'selected' : '' ?>>男</option>
                         <option value="female" <?= ($user['gender'] ?? '') === 'female' ? 'selected' : '' ?>>女</option>

@@ -128,6 +128,25 @@ $isAjax = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && $_SERVER['HTTP_X_REQUESTED
                             <input type="text" class="user-form-input" name="nickname" placeholder="请输入昵称（可选）">
                         </div>
 
+                        <?php
+                            $dailyMaxValue = (int)\app\services\AIFreeQuotaService::getFreeDailyMax();
+                            $giftDefaultValue = (int)\app\services\AIFreeQuotaService::getRegisterGiftDailyQuota();
+                            $resetTimeValue = \app\services\AIFreeQuotaService::getResetTime();
+                        ?>
+                        <div class="user-form-group">
+                            <label class="user-form-label">免费额度来源</label>
+                            <label style="display:flex;align-items:center;gap:10px;">
+                                <input type="checkbox" name="daily_word_limit_override" value="1">
+                                <span>固定使用此处“每日免费额度”（后续升级VIP也不随会员等级变化）</span>
+                            </label>
+                            <span class="user-form-hint">不勾选时：用户升级VIP后，将优先按会员等级 `quota_json.ai_daily` 额度。</span>
+                        </div>
+                        <div class="user-form-group">
+                            <label class="user-form-label">每日免费额度（字符）</label>
+                            <input type="number" class="user-form-input" name="daily_word_limit" min="0" max="<?= (int)$dailyMaxValue ?>" value="<?= htmlspecialchars((string)$giftDefaultValue) ?>" placeholder="例如：10000">
+                            <span class="user-form-hint">用于免费渠道“今日额度”。最大允许值：<?= (int)$dailyMaxValue ?>；刷新时间：每日 <?= htmlspecialchars($resetTimeValue) ?>。</span>
+                        </div>
+
                         <div class="user-form-group">
                             <label class="user-form-label">账户状态</label>
                             <div class="user-status-select">
@@ -395,6 +414,16 @@ document.querySelectorAll('.user-status-option input, .user-gender-option input'
     max-width: 100%;
 }
 
+/* 在弹窗中显示“添加用户”时，让表单更贴合弹窗尺寸，减少滚动条 */
+.modal-body .user-form-container {
+    max-width: 100%;
+    padding: 16px 16px 12px;
+}
+
+.modal-body .user-form-grid {
+    margin-bottom: 16px;
+}
+
 /* 页面头部 */
 .user-form-header {
     margin-bottom: 32px;
@@ -595,6 +624,37 @@ document.querySelectorAll('.user-status-option input, .user-gender-option input'
     transition: all 0.2s ease;
 }
 
+/* 弹窗（Modal xl）里会被 modal.css 放大 input/label，这里强制覆盖回正常字号 */
+.modal--xl .modal-body .user-form-label {
+    font-size: 0.875rem;
+    margin-bottom: 8px;
+    font-weight: 500;
+}
+
+.modal--xl .modal-body .user-form-hint {
+    font-size: 0.75rem;
+    margin-top: 6px;
+}
+
+.modal--xl .modal-body .user-form-input,
+.modal--xl .modal-body .user-form-textarea,
+.modal--xl .modal-body .user-form-container input,
+.modal--xl .modal-body .user-form-container textarea,
+.modal--xl .modal-body .user-form-container select {
+    font-size: 0.9rem;
+    padding: 10px 14px;
+    line-height: 1.5;
+}
+
+.modal--xl .modal-body .user-form-textarea {
+    min-height: 100px;
+}
+
+.modal--xl .modal-body .user-status-option,
+.modal--xl .modal-body .user-gender-option {
+    padding: 10px 14px;
+}
+
 .user-form-input:focus,
 .user-form-textarea:focus {
     outline: none;
@@ -768,6 +828,16 @@ document.querySelectorAll('.user-status-option input, .user-gender-option input'
     -webkit-backdrop-filter: blur(20px) saturate(180%);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 16px;
+}
+
+/* 弹窗中的表单操作栏和按钮再稍微压缩，避免占用过多垂直空间 */
+.modal-body .user-form-actions {
+    padding: 14px 16px;
+}
+
+.modal-body .user-form-actions .crm-btn-v2 {
+    padding: 6px 14px;
+    font-size: 0.85rem;
 }
 
 /* 响应式设计 */

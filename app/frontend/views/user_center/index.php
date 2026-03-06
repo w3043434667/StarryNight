@@ -144,5 +144,22 @@ $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
                 <?= render_icon('arrow-right', ['width' => '20', 'height' => '20']) ?>
             </div>
         </a>
+
+        <a href="/user_center/api_settings" class="dashboard-card-v2">
+            <div class="card-icon-v2 bg-plugins">
+                <?= render_icon('settings', ['width' => '32', 'height' => '32']) ?>
+            </div>
+            <div class="card-content-v2">
+                <h3 class="card-title-v2">API & 模型设置</h3>
+                <div class="card-stats-row">
+                    <div class="stat-item">
+                        <span class="stat-label">管理自定义模型与 API Key</span>
+                    </div>
+                </div>
+            </div>
+            <div class="card-arrow-v2">
+                <?= render_icon('arrow-right', ['width' => '20', 'height' => '20']) ?>
+            </div>
+        </a>
     </div>
 </div>

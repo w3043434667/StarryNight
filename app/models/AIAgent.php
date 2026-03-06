@@ -22,27 +22,26 @@ class AIAgent
         $prefix = Database::prefix();
 
         $sql = "INSERT INTO `{$prefix}ai_agents` 
-                (user_id, name, avatar, category, type, description, system_prompt, model_config, capabilities, usage_count, is_public, price, download_count, rating, rating_count, status) 
-                VALUES (:user_id, :name, :avatar, :category, :type, :description, :system_prompt, :model_config, :capabilities, :usage_count, :is_public, :price, :download_count, :rating, :rating_count, :status)";
+                (creator_id, name, avatar, category, role, description, prompt_template, price_type, price, rental_daily_price, usage_count, rating, rating_count, status, is_featured) 
+                VALUES (:creator_id, :name, :avatar, :category, :role, :description, :prompt_template, :price_type, :price, :rental_daily_price, :usage_count, :rating, :rating_count, :status, :is_featured)";
 
         $stmt = $pdo->prepare($sql);
         return $stmt->execute([
-            ':user_id' => $data['user_id'],
+            ':creator_id' => $data['user_id'],
             ':name' => $data['name'],
             ':avatar' => $data['avatar'] ?? null,
             ':category' => $data['category'],
-            ':type' => $data['type'],
+            ':role' => $data['type'] ?? 'character',
             ':description' => $data['description'] ?? null,
-            ':system_prompt' => $data['system_prompt'],
-            ':model_config' => $data['model_config'] ?? null,
-            ':capabilities' => $data['capabilities'] ?? null,
-            ':usage_count' => $data['usage_count'] ?? 0,
-            ':is_public' => $data['is_public'] ?? 0,
+            ':prompt_template' => $data['system_prompt'] ?? '',
+            ':price_type' => 'free',
             ':price' => $data['price'] ?? 0.00,
-            ':download_count' => $data['download_count'] ?? 0,
-            ':rating' => $data['rating'] ?? 0.00,
-            ':rating_count' => $data['rating_count'] ?? 0,
-            ':status' => $data['status'] ?? 1
+            ':rental_daily_price' => 0.00,
+            ':usage_count' => 0,
+            ':rating' => 0.00,
+            ':rating_count' => 0,
+            ':status' => 1,
+            ':is_featured' => 0
         ]) ? $pdo->lastInsertId() : false;
     }
 
@@ -59,7 +58,7 @@ class AIAgent
 
         $sql = "SELECT ag.*, u.username, u.nickname as user_nickname
                 FROM `{$prefix}ai_agents` ag
-                LEFT JOIN `{$prefix}users` u ON ag.user_id = u.id
+                LEFT JOIN `{$prefix}users` u ON ag.creator_id = u.id
                 WHERE ag.id = :id";
 
         $stmt = $pdo->prepare($sql);
@@ -91,7 +90,7 @@ class AIAgent
 
         $sql = "SELECT ag.*, u.username, u.nickname as user_nickname
                 FROM `{$prefix}ai_agents` ag
-                LEFT JOIN `{$prefix}users` u ON ag.user_id = u.id";
+                LEFT JOIN `{$prefix}users` u ON ag.creator_id = u.id";
 
         $where = [];
         $params = [];
@@ -107,13 +106,13 @@ class AIAgent
         }
 
         if ($type) {
-            $where[] = "ag.type = :type";
+            $where[] = "ag.role = :type";
             $params[':type'] = $type;
         }
 
         if ($isPublic !== null) {
-            $where[] = "ag.is_public = :is_public";
-            $params[':is_public'] = $isPublic ? 1 : 0;
+            $where[] = "ag.status = :status";
+            $params[':status'] = $isPublic ? 1 : 0;
         }
 
         if (!empty($where)) {
@@ -121,7 +120,7 @@ class AIAgent
         }
 
         // 排序
-        $allowedSortBy = ['id', 'name', 'created_at', 'usage_count', 'download_count', 'rating', 'price'];
+        $allowedSortBy = ['id', 'name', 'created_at', 'usage_count', 'rating', 'price'];
         if (!in_array($sortBy, $allowedSortBy)) {
             $sortBy = 'created_at';
         }

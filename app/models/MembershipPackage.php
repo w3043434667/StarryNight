@@ -409,6 +409,7 @@ class MembershipPackage
 
             // 更新用户限制配置
             if (class_exists(UserLimit::class)) {
+                // 仅保存“会员档默认限制”；每日免费额度会在 UserLimit::getLimitsByUserId() 中按会员等级 quota_json 动态覆盖
                 $defaultLimits = UserLimit::getVipDefaultLimits();
                 UserLimit::save($userId, $defaultLimits);
             }

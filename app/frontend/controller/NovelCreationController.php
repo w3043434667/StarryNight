@@ -6,6 +6,7 @@ use app\models\Novel;
 use app\models\NovelChapter;
 use app\models\NovelOutline;
 use app\models\NovelCharacter;
+use app\models\UserCustomModel;
 use app\services\NovelAIService;
 use app\services\StarryNightPermissionService;
 use app\config\FrontendConfig;
@@ -885,18 +886,99 @@ class NovelCreationController extends BaseUserController
      */
     public function characterManager()
     {
-        $this->checkAuth();
-        
+        $userId = $this->checkAuth();
+
         $novelId = (int)($_GET['novel_id'] ?? 0);
         
-        $novels = Novel::findByUser($this->checkAuth());
+        $novels = Novel::findByUser($userId);
         $characters = [];
         $relationships = [];
         
+        $outlines = [];
         if ($novelId > 0) {
             $characters = NovelCharacter::findByNovel($novelId);
             $relationships = NovelCharacter::getRelationships($novelId);
+            // 获取小说的大纲列表
+            $outlines = NovelOutline::findByNovel($novelId);
         }
+        
+        // 获取可用的AI模型列表（默认使用站内模型列表）
+        // - 角色生成属于“文本”能力，优先从 ai_models 表按 type=text 读取
+        // - 若 ai_models 表不存在（未跑迁移 029_ai_models.sql），回退到启用渠道的 models_text 汇总，并做文本模型过滤
+        $availableModels = \app\models\AIModel::enabledModelIdsByType('text');
+    
+        if (empty($availableModels)) {
+            $availableModels = [];
+    
+            // 简易分类过滤：排除明显的非文本模型
+            $isTextModel = static function (string $modelId): bool {
+                $id = strtolower(trim($modelId));
+                if ($id === '') return false;
+                if (str_contains($id, 'embedding')) return false;
+                if (str_contains($id, 'image') || str_contains($id, 'dall-e') || str_contains($id, 'sd') || str_contains($id, 'flux')) return false;
+                if (str_contains($id, 'video') || str_contains($id, 'vision')) return false;
+                return true;
+            };
+    
+            $channels = \app\models\AIChannel::all();
+            foreach ($channels as $channel) {
+                if (($channel['status'] ?? '') === 'enabled') {
+                    $modelsText = (string)($channel['models_text'] ?? '');
+                    if (trim($modelsText) === '') {
+                        continue;
+                    }
+                    $models = array_filter(array_map('trim', preg_split('/\R/u', $modelsText)));
+                    foreach ($models as $model) {
+                        if ($isTextModel($model) && !in_array($model, $availableModels, true)) {
+                            $availableModels[] = $model;
+                        }
+                    }
+                }
+            }
+    
+            // 如果仍未找到模型，添加一些默认文本模型
+            if (empty($availableModels)) {
+                $availableModels = ['gpt-3.5-turbo', 'gpt-4', 'gpt-4o', 'gpt-4o-mini'];
+            }
+        }
+    
+        // 读取用户在「API设置」中保存的“启用本站模型”偏好，作为默认勾选状态
+        $enableSiteModel = true;
+        try {
+            $pdo = \app\services\Database::pdo();
+            $prefix = \app\services\Database::prefix();
+            $stmt = $pdo->prepare("SELECT value FROM `{$prefix}user_settings` WHERE user_id = :user_id AND setting_key = 'enable_site_model'");
+            $stmt->execute([':user_id' => $userId]);
+            $setting = $stmt->fetch(\PDO::FETCH_ASSOC);
+            if ($setting) {
+                $enableSiteModel = (int)$setting['value'] === 1;
+            }
+        } catch (\Throwable $e) {
+            // user_settings 表不存在或查询失败时，保持默认启用本站模型
+        }
+
+        // 如果用户关闭了“启用本站模型”，则尝试根据其自定义 Base URL 自动识别可用模型列表
+        if (!$enableSiteModel) {
+            try {
+                $customModels = UserCustomModel::getByUserId($userId);
+                if (!empty($customModels)) {
+                    $first = $customModels[0];
+                    $baseUrl = trim((string)($first['base_url'] ?? ''));
+                    $apiKey = trim((string)($first['api_key'] ?? ''));
+                    if ($baseUrl !== '' && $apiKey !== '') {
+                        $detectedModels = $this->detectModelsFromCustomApi($baseUrl, $apiKey);
+                        if (!empty($detectedModels)) {
+                            $availableModels = $detectedModels;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // 自动检测失败时，继续使用站内模型列表，避免页面 500
+                error_log('NovelCreationController::characterManager detectModelsFromCustomApi error: ' . $e->getMessage());
+            }
+        }
+
+        sort($availableModels);
         
         $this->render('novel_tools/characters/manager', [
             'title' => '通用功能 - 角色库',
@@ -904,7 +986,10 @@ class NovelCreationController extends BaseUserController
             'novels' => $novels,
             'novel_id' => $novelId,
             'characters' => $characters,
-            'relationships' => $relationships
+            'relationships' => $relationships,
+            'outlines' => $outlines,
+            'available_models' => $availableModels,
+            'enableSiteModel' => $enableSiteModel
         ]);
     }
 
@@ -916,10 +1001,58 @@ class NovelCreationController extends BaseUserController
         $this->checkAuth();
         
         $novelId = (int)($_GET['novel_id'] ?? 0);
+        $outlines = [];
+        if ($novelId > 0) {
+            try {
+                $outlines = \app\models\NovelOutline::findByNovel($novelId);
+            } catch (\Throwable $e) {
+                $outlines = [];
+            }
+        }
+
+        // 获取可用的AI模型列表（文本模型）
+        $availableModels = \app\models\AIModel::enabledModelIdsByType('text');
+        if (empty($availableModels)) {
+            // 回退：从启用渠道的 models_text 汇总，并做文本模型过滤
+            $availableModels = [];
+            $isTextModel = static function (string $modelId): bool {
+                $id = strtolower(trim($modelId));
+                if ($id === '') return false;
+                if (str_contains($id, 'embedding')) return false;
+                if (str_contains($id, 'image') || str_contains($id, 'dall-e') || str_contains($id, 'sd') || str_contains($id, 'flux')) return false;
+                if (str_contains($id, 'video') || str_contains($id, 'vision')) return false;
+                return true;
+            };
+
+            $channels = \app\models\AIChannel::all();
+            foreach ($channels as $channel) {
+                if (($channel['status'] ?? '') !== 'enabled') {
+                    continue;
+                }
+                $modelsText = (string)($channel['models_text'] ?? '');
+                if (trim($modelsText) === '') {
+                    continue;
+                }
+                $models = array_filter(array_map('trim', preg_split('/\R/u', $modelsText)));
+                foreach ($models as $model) {
+                    if ($isTextModel($model) && !in_array($model, $availableModels, true)) {
+                        $availableModels[] = $model;
+                    }
+                }
+            }
+
+            if (empty($availableModels)) {
+                $availableModels = ['gpt-4o-mini', 'gpt-4o', 'gpt-4', 'gpt-3.5-turbo'];
+            }
+        }
+        sort($availableModels);
         
         $this->render('novel_tools/characters/generator', [
             'title' => 'AI角色生成 - 星夜阁',
-            'novel_id' => $novelId
+            'novel_id' => $novelId,
+            'available_models' => $availableModels,
+            'outlines' => $outlines,
+            'noLayout' => true
         ]);
     }
 
@@ -939,10 +1072,30 @@ class NovelCreationController extends BaseUserController
             'role_type' => $_POST['role_type'] ?? 'other',
             'story_background' => $_POST['story_background'] ?? '',
             'personality_hints' => $_POST['personality_hints'] ?? '',
-            'story_function' => $_POST['story_function'] ?? ''
+            'story_function' => $_POST['story_function'] ?? '',
+            'model' => $_POST['model'] ?? null,
         ];
         
         $result = NovelAIService::generateCharacter($params);
+
+        // 如果是 AJAX 请求，返回 JSON，供前端在同一页面做流式展示
+        $isAjax = (
+            (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+            || (!empty($_POST['ajax']) && (string)$_POST['ajax'] === '1')
+        );
+
+        if ($isAjax) {
+            if (!headers_sent()) {
+                header('Content-Type: application/json; charset=UTF-8');
+            }
+
+            echo json_encode([
+                'success' => !empty($result['success']),
+                'params' => $params,
+                'result' => $result,
+            ], JSON_UNESCAPED_UNICODE);
+            return;
+        }
         
         $this->render('novel_tools/characters/result', [
             'title' => '角色生成结果 - 星夜阁',
@@ -951,6 +1104,625 @@ class NovelCreationController extends BaseUserController
             'result' => $result,
             'back_url' => '/novel_creation/character_generator'
         ]);
+    }
+
+    /**
+     * 角色生成（流式输出，Token 级实时返回）
+     * 支持单角色和批量生成模式，支持大纲联动
+     */
+    public function streamCharacterGenerator()
+    {
+        $this->checkAuth();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            if (!headers_sent()) {
+                header('HTTP/1.1 405 Method Not Allowed');
+                header('Content-Type: text/plain; charset=UTF-8');
+            }
+            echo 'Method Not Allowed';
+            exit;
+        }
+
+        // 准备参数
+        $mode = $_POST['mode'] ?? 'single';
+        $roleType = $_POST['role_type'] ?? 'other';
+        $storyBackground = $_POST['story_background'] ?? '';
+        $personalityHints = $_POST['personality_hints'] ?? '';
+        $storyFunction = $_POST['story_function'] ?? '';
+        $model = $_POST['model'] ?? null;
+        $outlineId = !empty($_POST['outline_id']) ? (int)$_POST['outline_id'] : null;
+        $batchCount = ($mode === 'batch') ? (int)($_POST['batch_count'] ?? 3) : 1;
+        $batchStrategy = $_POST['batch_strategy'] ?? 'diverse';
+
+        // 大纲联动：如果选择了大纲，从大纲中提取角色需求
+        $outlineContent = '';
+        if ($outlineId > 0) {
+            try {
+                $outline = \app\models\NovelOutline::find($outlineId);
+                if ($outline) {
+                    $outlineContent = is_array($outline['content']) 
+                        ? json_encode($outline['content'], JSON_UNESCAPED_UNICODE) 
+                        : ($outline['content'] ?? '');
+                    
+                    // 将大纲内容合并到故事背景
+                    if ($outlineContent) {
+                        $storyBackground = trim($storyBackground);
+                        $outlineTitle = $outline['title'] ?? '大纲';
+                        $storyBackground = $storyBackground 
+                            ? "{$storyBackground}\n\n【关联大纲：{$outlineTitle}】\n{$outlineContent}"
+                            : "【关联大纲：{$outlineTitle}】\n{$outlineContent}";
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log('获取大纲失败: ' . $e->getMessage());
+            }
+        }
+
+        if (!headers_sent()) {
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('Cache-Control: no-cache');
+            header('X-Accel-Buffering: no');
+        }
+
+        // 关闭输出缓冲，尽量做到实时
+        while (ob_get_level() > 0) {
+            ob_end_flush();
+        }
+        flush();
+
+        // 批量生成模式
+        if ($mode === 'batch' && $batchCount > 1) {
+            $this->streamBatchCharacterGeneration(
+                $batchCount,
+                $batchStrategy,
+                $roleType,
+                $storyBackground,
+                $personalityHints,
+                $storyFunction,
+                $model,
+                $outlineContent
+            );
+        } else {
+            // 单角色生成模式
+            $this->streamSingleCharacterGeneration(
+                $roleType,
+                $storyBackground,
+                $personalityHints,
+                $storyFunction,
+                $model
+            );
+        }
+
+        exit;
+    }
+
+    /**
+     * 流式输出单个角色生成
+     */
+    private function streamSingleCharacterGeneration(
+        string $roleType,
+        string $storyBackground,
+        string $personalityHints,
+        string $storyFunction,
+        ?string $model
+    ): void {
+        $roleTypeMap = [
+            'protagonist' => '主角',
+            'supporting' => '配角',
+            'antagonist' => '反派',
+            'other' => '其他'
+        ];
+        $roleTypeName = $roleTypeMap[$roleType] ?? '其他';
+
+        $prompt = "你是一位角色设计专家。请根据以下要求创建角色：\n";
+        $prompt .= "【角色类型】：{$roleTypeName}\n";
+        if ($storyBackground) $prompt .= "【故事背景】：{$storyBackground}\n";
+        if ($personalityHints) $prompt .= "【性格特点】：{$personalityHints}\n";
+        if ($storyFunction) $prompt .= "【故事作用】：{$storyFunction}\n";
+        $prompt .= "\n请生成包含以下内容的角色档案：\n";
+        $prompt .= "1. 基本信息：姓名、年龄、性别、职业\n";
+        $prompt .= "2. 外貌描写：具体而有特色\n";
+        $prompt .= "3. 性格特征：优点、缺点、矛盾点\n";
+        $prompt .= "4. 背景故事：成长经历、关键事件\n";
+        $prompt .= "5. 能力特长：擅长什么、弱点是什么\n";
+        $prompt .= "6. 人物动机：核心追求、恐惧、价值观\n";
+        $prompt .= "7. 关系网络：与其他角色的关系\n\n";
+        $prompt .= "要求：立体丰满、有成长空间、符合故事逻辑。\n";
+        $prompt .= "请以JSON格式返回，包含上述所有内容。";
+
+        $fullText = '';
+
+        $result = \app\services\NovelAIService::streamText(
+            [
+                'prompt' => $prompt,
+                'model' => $model,
+            ],
+            null,
+            function (string $delta) use (&$fullText) {
+                $fullText .= $delta;
+                echo $delta;
+                if (function_exists('fastcgi_finish_request')) {
+                    @fastcgi_finish_request();
+                } else {
+                    @flush();
+                }
+            }
+        );
+
+        if (empty($result['success'])) {
+            $errorMsg = $result['error'] ?? '生成失败';
+            echo "\n\n[ERROR] {$errorMsg}";
+            flush();
+        }
+    }
+
+    /**
+     * 流式输出批量角色生成
+     */
+    private function streamBatchCharacterGeneration(
+        int $batchCount,
+        string $batchStrategy,
+        string $baseRoleType,
+        string $storyBackground,
+        string $personalityHints,
+        string $storyFunction,
+        ?string $model,
+        string $outlineContent
+    ): void {
+        // 从大纲中提取角色需求（如果提供了大纲）
+        $characterRequirements = $this->extractCharacterRequirementsFromOutline(
+            $outlineContent,
+            $batchCount,
+            $batchStrategy
+        );
+
+        // 如果没有从大纲提取到需求，根据策略生成角色类型分布
+        if (empty($characterRequirements)) {
+            $characterRequirements = $this->generateCharacterRequirements(
+                $batchCount,
+                $batchStrategy,
+                $baseRoleType
+            );
+        }
+
+        $roleTypeMap = [
+            'protagonist' => '主角',
+            'supporting' => '配角',
+            'antagonist' => '反派',
+            'other' => '其他'
+        ];
+
+        $generatedCount = 0;
+        foreach ($characterRequirements as $index => $req) {
+            $generatedCount++;
+            $roleType = $req['role_type'] ?? $baseRoleType;
+            $roleTypeName = $roleTypeMap[$roleType] ?? '其他';
+            $customHints = $req['personality_hints'] ?? $personalityHints;
+            $customFunction = $req['story_function'] ?? $storyFunction;
+
+            // 输出分隔标记
+            echo "\n\n=== 角色 #{$generatedCount}/{$batchCount} ({$roleTypeName}) ===\n\n";
+
+            $prompt = "你是一位角色设计专家。请根据以下要求创建角色：\n";
+            $prompt .= "【角色类型】：{$roleTypeName}\n";
+            if ($storyBackground) $prompt .= "【故事背景】：{$storyBackground}\n";
+            if ($customHints) $prompt .= "【性格特点】：{$customHints}\n";
+            if ($customFunction) $prompt .= "【故事作用】：{$customFunction}\n";
+            
+            // 批量生成时的特殊要求
+            if ($batchStrategy === 'diverse') {
+                $prompt .= "\n【重要提示】：这是批量生成的第{$generatedCount}个角色，请确保与之前生成的角色在性格、背景、能力等方面有明显差异，避免同质化。\n";
+            }
+            
+            $prompt .= "\n请生成包含以下内容的角色档案：\n";
+            $prompt .= "1. 基本信息：姓名、年龄、性别、职业\n";
+            $prompt .= "2. 外貌描写：具体而有特色\n";
+            $prompt .= "3. 性格特征：优点、缺点、矛盾点\n";
+            $prompt .= "4. 背景故事：成长经历、关键事件\n";
+            $prompt .= "5. 能力特长：擅长什么、弱点是什么\n";
+            $prompt .= "6. 人物动机：核心追求、恐惧、价值观\n";
+            $prompt .= "7. 关系网络：与其他角色的关系\n\n";
+            $prompt .= "要求：立体丰满、有成长空间、符合故事逻辑。\n";
+            $prompt .= "请以JSON格式返回，包含上述所有内容。";
+
+            flush();
+
+            $fullText = '';
+            $result = \app\services\NovelAIService::streamText(
+                [
+                    'prompt' => $prompt,
+                    'model' => $model,
+                ],
+                null,
+                function (string $delta) use (&$fullText) {
+                    $fullText .= $delta;
+                    echo $delta;
+                    if (function_exists('fastcgi_finish_request')) {
+                        @fastcgi_finish_request();
+                    } else {
+                        @flush();
+                    }
+                }
+            );
+
+            if (empty($result['success'])) {
+                $errorMsg = $result['error'] ?? '生成失败';
+                echo "\n[ERROR] {$errorMsg}";
+                flush();
+            }
+
+            // 批量生成时，每个角色之间稍作延迟，避免API限流
+            if ($generatedCount < $batchCount) {
+                usleep(500000); // 0.5秒延迟
+            }
+        }
+    }
+
+    /**
+     * 从大纲中提取角色需求
+     */
+    private function extractCharacterRequirementsFromOutline(
+        string $outlineContent,
+        int $targetCount,
+        string $strategy
+    ): array {
+        if (empty($outlineContent)) {
+            return [];
+        }
+
+        // 使用AI分析大纲，提取角色需求
+        $analysisPrompt = "你是一位小说策划专家。请分析以下大纲内容，提取出需要创建的主要角色信息。\n\n";
+        $analysisPrompt .= "【大纲内容】：\n{$outlineContent}\n\n";
+        $analysisPrompt .= "请提取出至少{$targetCount}个主要角色，每个角色包含：\n";
+        $analysisPrompt .= "1. 角色类型（主角/配角/反派/其他）\n";
+        $analysisPrompt .= "2. 性格特点提示（可选）\n";
+        $analysisPrompt .= "3. 故事作用（可选）\n\n";
+        $analysisPrompt .= "请以JSON数组格式返回，格式如下：\n";
+        $analysisPrompt .= '[{"role_type": "protagonist", "personality_hints": "...", "story_function": "..."}, ...]';
+
+        $result = \app\services\NovelAIService::callAI($analysisPrompt, null);
+        
+        if (!empty($result['success']) && !empty($result['content'])) {
+            $json = json_decode($result['content'], true);
+            if (is_array($json) && count($json) > 0) {
+                // 限制数量
+                return array_slice($json, 0, $targetCount);
+            }
+        }
+
+        // 如果AI分析失败，使用简单的关键词提取
+        return $this->simpleExtractCharacterRequirements($outlineContent, $targetCount);
+    }
+
+    /**
+     * 简单关键词提取角色需求（备用方案）
+     */
+    private function simpleExtractCharacterRequirements(string $content, int $targetCount): array
+    {
+        $requirements = [];
+        $lines = explode("\n", $content);
+        
+        $protagonistKeywords = ['主角', '主人公', '男主', '女主', '英雄'];
+        $antagonistKeywords = ['反派', '敌人', '对手', '恶人', '反派角色'];
+        $supportingKeywords = ['配角', '伙伴', '朋友', '助手', '队友'];
+
+        foreach ($lines as $line) {
+            $line = trim($line);
+            if (empty($line) || mb_strlen($line) > 200) {
+                continue;
+            }
+
+            $roleType = 'other';
+            foreach ($protagonistKeywords as $kw) {
+                if (mb_strpos($line, $kw) !== false) {
+                    $roleType = 'protagonist';
+                    break;
+                }
+            }
+            if ($roleType === 'other') {
+                foreach ($antagonistKeywords as $kw) {
+                    if (mb_strpos($line, $kw) !== false) {
+                        $roleType = 'antagonist';
+                        break;
+                    }
+                }
+            }
+            if ($roleType === 'other') {
+                foreach ($supportingKeywords as $kw) {
+                    if (mb_strpos($line, $kw) !== false) {
+                        $roleType = 'supporting';
+                        break;
+                    }
+                }
+            }
+
+            if ($roleType !== 'other' || count($requirements) < $targetCount) {
+                $requirements[] = [
+                    'role_type' => $roleType,
+                    'personality_hints' => '',
+                    'story_function' => mb_substr($line, 0, 100)
+                ];
+            }
+
+            if (count($requirements) >= $targetCount) {
+                break;
+            }
+        }
+
+        // 如果提取不足，补充默认角色
+        while (count($requirements) < $targetCount) {
+            $roleTypes = ['protagonist', 'supporting', 'antagonist', 'other'];
+            $requirements[] = [
+                'role_type' => $roleTypes[count($requirements) % count($roleTypes)],
+                'personality_hints' => '',
+                'story_function' => ''
+            ];
+        }
+
+        return array_slice($requirements, 0, $targetCount);
+    }
+
+    /**
+     * 根据策略生成角色需求分布
+     */
+    private function generateCharacterRequirements(
+        int $count,
+        string $strategy,
+        string $baseRoleType
+    ): array {
+        $requirements = [];
+
+        if ($strategy === 'diverse') {
+            // 多样化策略：确保角色类型分布均匀
+            $roleTypes = ['protagonist', 'supporting', 'antagonist', 'other'];
+            for ($i = 0; $i < $count; $i++) {
+                $requirements[] = [
+                    'role_type' => $roleTypes[$i % count($roleTypes)],
+                    'personality_hints' => '',
+                    'story_function' => ''
+                ];
+            }
+        } else {
+            // 其他策略：基于基础角色类型
+            for ($i = 0; $i < $count; $i++) {
+                $requirements[] = [
+                    'role_type' => $baseRoleType,
+                    'personality_hints' => '',
+                    'story_function' => ''
+                ];
+            }
+        }
+
+        return $requirements;
+    }
+
+    /**
+     * AI生成角色（从角色管理页面调用）
+     */
+    public function doAiCharacterGenerate()
+    {
+        try {
+            $userId = $this->checkAuth();
+            
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                header('Content-Type: application/json');
+                echo json_encode(['success' => false, 'error' => '请求方法错误']);
+                exit;
+            }
+            
+            $novelId = (int)($_POST['novel_id'] ?? 0);
+
+            // 1）前端如果显式传了 enable_site_model，就以表单为准；
+            // 2）否则回退到用户在「API 设置」中保存的偏好（与 characterManager 页保持一致）
+            if (array_key_exists('enable_site_model', $_POST)) {
+                $enableSiteModel = !empty($_POST['enable_site_model']);
+            } else {
+                $enableSiteModel = true;
+                try {
+                    $pdo = \app\services\Database::pdo();
+                    $prefix = \app\services\Database::prefix();
+                    $stmt = $pdo->prepare("SELECT value FROM `{$prefix}user_settings` WHERE user_id = :user_id AND setting_key = 'enable_site_model'");
+                    $stmt->execute([':user_id' => $userId]);
+                    $setting = $stmt->fetch(\PDO::FETCH_ASSOC);
+                    if ($setting) {
+                        $enableSiteModel = (int)$setting['value'] === 1;
+                    }
+                } catch (\Throwable $e) {
+                    // user_settings 表不存在或查询失败时，保持默认启用本站模型
+                }
+            }
+            
+            $params = [
+                'role_type' => $_POST['role_type'] ?? 'other',
+                'story_background' => $_POST['story_background'] ?? '',
+                'personality_hints' => $_POST['personality_hints'] ?? '',
+                'story_function' => $_POST['story_function'] ?? ''
+            ];
+            
+            // 如果用户在页面上选择了具体模型（无论是否启用本站模型），都优先使用该模型
+            if (!empty($_POST['model'])) {
+                $params['model'] = $_POST['model'];
+            }
+
+            // 默认不使用用户自定义通道（走本站模型）
+            $userCustomChannelId = null;
+
+            // 当“启用本站模型”关闭时，尝试走用户自定义API通道
+            if (!$enableSiteModel) {
+                $customModels = UserCustomModel::getByUserId($userId);
+                if (empty($customModels)) {
+                    header('Content-Type: application/json');
+                    echo json_encode([
+                        'success' => false,
+                        'error' => '尚未配置自定义API通道，请在用户中心的“API设置”中添加后再试。'
+                    ]);
+                    exit;
+                }
+                // 目前简单选用用户的第一个自定义通道
+                $first = $customModels[0];
+                $userCustomChannelId = (int)($first['channel_id'] ?? 0);
+                if ($userCustomChannelId <= 0) {
+                    header('Content-Type: application/json');
+                    echo json_encode([
+                        'success' => false,
+                        'error' => '自定义API通道配置异常，请检查后重试。'
+                    ]);
+                    exit;
+                }
+            }
+
+            $generateImagePrompt = !empty($_POST['generate_image_prompt']);
+            
+            // 生成角色（根据 enableSiteModel / userCustomChannelId 决定走本站模型还是用户自定义API）
+            $result = NovelAIService::generateCharacter($params, null, $userCustomChannelId);
+            
+            header('Content-Type: application/json');
+            
+            if (!$result['success']) {
+                echo json_encode(['success' => false, 'error' => $result['error'] ?? '生成失败']);
+                exit;
+            }
+            
+            // 解析角色数据
+            $characterData = $result['character'] ?? null;
+            if (!$characterData && $result['content']) {
+                // 尝试从内容中提取JSON
+                $json = json_decode($result['content'], true);
+                if ($json) {
+                    $characterData = $json;
+                } else {
+                    // 如果不是JSON，尝试解析文本格式
+                    $characterData = $this->parseCharacterText($result['content']);
+                }
+            }
+            
+            $imagePrompt = null;
+            if ($generateImagePrompt && $characterData) {
+                // 生成图片提示词
+                $imageResult = NovelAIService::generateCharacterImagePrompt([
+                    'character_data' => $characterData,
+                    'style' => 'anime'
+                ]);
+                if ($imageResult['success']) {
+                    $imagePrompt = $imageResult['image_prompt'] ?? null;
+                }
+            }
+            
+            // 格式化角色数据
+            $formattedData = [
+                'name' => $characterData['name'] ?? $characterData['姓名'] ?? '',
+                'role_type' => $params['role_type'],
+                'age' => $characterData['age'] ?? $characterData['年龄'] ?? null,
+                'gender' => $this->normalizeGender($characterData['gender'] ?? $characterData['性别'] ?? 'unknown'),
+                'appearance' => $characterData['appearance'] ?? $characterData['外貌描写'] ?? $characterData['外貌'] ?? '',
+                'personality' => $characterData['personality'] ?? $characterData['性格特征'] ?? $characterData['性格'] ?? '',
+                'background' => $characterData['background'] ?? $characterData['背景故事'] ?? $characterData['背景'] ?? '',
+                'abilities' => $characterData['abilities'] ?? $characterData['能力特长'] ?? $characterData['能力'] ?? '',
+                'motivation' => $characterData['motivation'] ?? $characterData['人物动机'] ?? $characterData['动机'] ?? ''
+            ];
+            
+            echo json_encode([
+                'success' => true,
+                'character_data' => $formattedData,
+                'image_prompt' => $imagePrompt,
+                'novel_id' => $novelId
+            ]);
+            exit;
+        } catch (\Throwable $e) {
+            // 防止异常被全局错误处理器渲染为 HTML 页面，统一以 JSON 返回
+            error_log('AI角色生成失败: ' . $e->getMessage());
+            if (!headers_sent()) {
+                header('Content-Type: application/json');
+            }
+            echo json_encode([
+                'success' => false,
+                'error' => '生成失败：' . $e->getMessage(),
+            ]);
+            exit;
+        }
+    }
+    
+    /**
+     * 解析文本格式的角色数据
+     */
+    private function parseCharacterText(string $text): array
+    {
+        $data = [];
+        
+        // 提取姓名
+        if (preg_match('/姓名[：:]\s*([^\n]+)/u', $text, $matches)) {
+            $data['name'] = trim($matches[1]);
+        }
+        // 提取年龄
+        if (preg_match('/年龄[：:]\s*(\d+)/u', $text, $matches)) {
+            $data['age'] = (int)$matches[1];
+        }
+        
+        // 提取性别
+        if (preg_match('/性别[：:]\s*([^\n]+)/u', $text, $matches)) {
+            $gender = trim($matches[1]);
+            $data['gender'] = $this->normalizeGender($gender);
+        }
+        
+        // 提取外貌描写
+        if (preg_match('/外貌[^：:]*[：:]\s*([^\n]+(?:\n(?!\d+\.|【)[^\n]+)*)/u', $text, $matches)) {
+            $data['appearance'] = trim($matches[1]);
+        }
+        
+        // 提取性格特征
+        if (preg_match('/性格[^：:]*[：:]\s*([^\n]+(?:\n(?!\d+\.|【)[^\n]+)*)/u', $text, $matches)) {
+            $data['personality'] = trim($matches[1]);
+        }
+        
+        // 提取背景故事
+        if (preg_match('/背景[^：:]*[：:]\s*([^\n]+(?:\n(?!\d+\.|【)[^\n]+)*)/u', $text, $matches)) {
+            $data['background'] = trim($matches[1]);
+        }
+        
+        // 提取能力特长
+        if (preg_match('/能力[^：:]*[：:]\s*([^\n]+(?:\n(?!\d+\.|【)[^\n]+)*)/u', $text, $matches)) {
+            $data['abilities'] = trim($matches[1]);
+        }
+        
+        // 提取人物动机
+        if (preg_match('/动机[^：:]*[：:]\s*([^\n]+(?:\n(?!\d+\.|【)[^\n]+)*)/u', $text, $matches)) {
+            $data['motivation'] = trim($matches[1]);
+        }
+        
+        return $data;
+    }
+
+    /**
+     * 根据用户自定义 Base URL + API Key 调用 /v1/models 自动识别可用模型ID列表
+     *
+     * @param string $baseUrl
+     * @param string $apiKey
+     * @return array<int, string>
+     */
+    private function detectModelsFromCustomApi(string $baseUrl, string $apiKey): array
+    {
+        $baseUrl = trim($baseUrl);
+        $apiKey = trim($apiKey);
+
+        if ($baseUrl === '' || $apiKey === '') {
+            return [];
+        }
+
+        return \app\services\Ai\AiModelApiClient::listModels($baseUrl, $apiKey, null);
+    }
+    
+    /**
+     * 标准化性别字段
+     */
+    private function normalizeGender(string $gender): string
+    {
+        $gender = trim($gender);
+        if (preg_match('/男|male|m/i', $gender)) {
+            return 'male';
+        } elseif (preg_match('/女|female|f/i', $gender)) {
+            return 'female';
+        }
+        return 'unknown';
     }
 
     /**

@@ -5,11 +5,25 @@
 
 <?php require __DIR__ . '/_nav.php'; ?>
 
-<div class="dashboard-card">
-    <div class="dashboard-card-header">
-        <div class="dashboard-card-title">通用提示词模板管理</div>
+<div class="crm-page-v2" data-page-type="ai-templates">
+    <div class="crm-header-v2">
+        <div class="crm-header-main">
+            <div class="crm-title-group">
+                <div class="crm-title-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 4h16v5H4zM4 13h10v7H4zM16 13h4v7h-4z" />
+                    </svg>
+                </div>
+                <div class="crm-title-content">
+                    <h1 class="crm-page-title">提示词模板</h1>
+                    <p class="crm-page-desc">沉淀常用提示词模板，复用到各个 AI 功能与智能体中</p>
+                </div>
+            </div>
+        </div>
     </div>
-    <div class="dashboard-card-body">
+
+    <div class="dashboard-card">
+        <div class="dashboard-card-body">
         <form method="POST" action="">
             <input type="hidden" name="action" value="save">
             <input type="hidden" name="id" value="<?= (int)($edit['id'] ?? 0) ?>">
@@ -77,14 +91,11 @@
         <div style="color:#666; font-size:12px; margin-top:8px;">
             说明：为了简单起见，此页新增会创建模板；后续可扩展为“编辑/发布/版本回滚”。
         </div>
+        </div>
     </div>
-</div>
 
-<div class="dashboard-card" style="margin-top:16px;">
-    <div class="dashboard-card-header">
-        <div class="dashboard-card-title">模板列表</div>
-    </div>
-    <div class="dashboard-card-body">
+    <div class="dashboard-card" style="margin-top:16px;">
+        <div class="dashboard-card-body">
         <div class="table-responsive">
             <table class="table">
                 <thead>
@@ -125,6 +136,7 @@
                 <?php endif; ?>
                 </tbody>
             </table>
+        </div>
         </div>
     </div>
 </div>

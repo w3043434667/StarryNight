@@ -406,7 +406,7 @@ function updateTemplates(templates) {
     container.innerHTML = templates.map(template => `
         <div class="template-card" onclick="useTemplate(${template.id})">
             <div class="template-preview">
-                <img src="${template.thumbnail || '/static/anime-production/img/default-template.png'}" alt="${escapeHtml(template.name)}">
+                <img src="${template.thumbnail || '/web/default/assets/images/default-template.png'}" alt="${escapeHtml(template.name)}">
             </div>
             <div class="template-info">
                 <h3>${escapeHtml(template.name)}</h3>
@@ -719,7 +719,7 @@ function appendTemplates(newTemplates) {
     container.innerHTML = allTemplates.map(template => `
         <div class="template-card" onclick="useTemplate(${template.id})">
             <div class="template-preview">
-                <img src="${template.thumbnail || '/static/anime-production/img/default-template.png'}" alt="${escapeHtml(template.name)}">
+                <img src="${template.thumbnail || '/web/default/assets/images/default-template.png'}" alt="${escapeHtml(template.name)}">
             </div>
             <div class="template-info">
                 <h3>${escapeHtml(template.name)}</h3>

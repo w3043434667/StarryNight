@@ -4,6 +4,7 @@ namespace app\frontend\controller;
 
 use app\models\User;
 use app\models\UserFeedback;
+use app\services\UserAssetStorage;
 use Core\Controller;
 
 class FeedbackController extends Controller
@@ -93,7 +94,7 @@ class FeedbackController extends Controller
                 if ($_FILES['attachments']['error'][$index] === UPLOAD_ERR_OK) {
                     $attachments[] = [
                         'name' => $name,
-                        'url' => $this->uploadAttachment($_FILES['attachments']['tmp_name'][$index], $name)
+                        'url' => $this->uploadAttachment($userId, $_FILES['attachments']['tmp_name'][$index], $name)
                     ];
                 }
             }
@@ -150,22 +151,22 @@ class FeedbackController extends Controller
      * @param string $originalName
      * @return string
      */
-    private function uploadAttachment(string $tmpName, string $originalName): string
+    private function uploadAttachment(int $userId, string $tmpName, string $originalName): string
     {
-        $uploadDir = 'uploads/feedback/' . date('Y/m/d');
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
+        try {
+            $saved = UserAssetStorage::saveLocalTempFile(
+                $userId,
+                'feedback',
+                $tmpName,
+                $originalName,
+                true,
+                'fb'
+            );
+            return $saved['url'];
+        } catch (\Throwable $e) {
+            error_log('反馈附件上传失败: ' . $e->getMessage());
+            return '';
         }
-
-        $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-        $newName = uniqid() . '.' . $extension;
-        $uploadPath = $uploadDir . '/' . $newName;
-
-        if (move_uploaded_file($tmpName, $uploadPath)) {
-            return '/uploads/feedback/' . date('Y/m/d') . '/' . $newName;
-        }
-
-        return '';
     }
 
     /**

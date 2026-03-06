@@ -305,7 +305,7 @@ class CommunityReply
         $pdo = Database::pdo();
         $prefix = Database::prefix();
         
-        $sql = "SELECT u.id, u.username, u.avatar,
+        $sql = "SELECT u.id, u.username,
                        COUNT(r.id) as reply_count,
                        SUM(r.like_count) as total_likes,
                        AVG(r.like_count) as avg_likes,

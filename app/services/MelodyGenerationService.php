@@ -2,6 +2,7 @@
 
 namespace app\services;
 
+use app\services\Ai\OpenAIChannelClient;
 use app\services\StandardExceptionHandler;
 
 /**
@@ -223,71 +224,28 @@ class MelodyGenerationService
     private function callLLM(string $prompt): ?array
     {
         try {
-            // 使用类似NovelAIService的方式调用AI
-            $channels = \app\models\AIChannel::all();
-            $channels = array_filter($channels, function($ch) {
-                return ($ch['status'] ?? '') === 'enabled';
-            });
-
-            if (empty($channels)) {
-                return null;
-            }
-
-            $channel = $channels[0];
-            $baseUrl = $channel['base_url'] ?? '';
-            $apiKey = $channel['api_key'] ?? '';
-
-            if (empty($baseUrl) || empty($apiKey)) {
-                return null;
-            }
-
-            $model = 'gpt-3.5-turbo';
-            $modelsText = $channel['models_text'] ?? '';
-            if ($modelsText) {
-                $models = array_filter(array_map('trim', explode("\n", $modelsText)));
-                $model = $models[0] ?? 'gpt-3.5-turbo';
-            }
-
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, rtrim($baseUrl, '/') . '/v1/chat/completions');
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $apiKey
-            ]);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
-                'model' => $model,
-                'messages' => [
-                    ['role' => 'user', 'content' => $prompt]
-                ],
-                'max_tokens' => 2000,
+            $result = OpenAIChannelClient::chat($prompt, [
                 'temperature' => 0.8,
-            ]));
-            curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                'max_tokens' => 2000,
+                'timeout' => 60,
+            ]);
 
-            $response = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $error = curl_error($ch);
-            curl_close($ch);
-
-            if ($error || $httpCode !== 200) {
+            if (($result['code'] ?? null) !== 0) {
+                error_log('MelodyGenerationService::callLLM failed: ' . ($result['message'] ?? 'AI 请求失败'));
                 return null;
             }
 
-            $data = json_decode($response, true);
-            if (!$data || !isset($data['choices'][0]['message']['content'])) {
+            $content = $result['data']['content'] ?? null;
+            if (!is_string($content) || $content === '') {
+                error_log('MelodyGenerationService::callLLM failed: empty AI content');
                 return null;
             }
 
             return [
                 'success' => true,
-                'content' => $data['choices'][0]['message']['content'],
-                'usage' => $data['usage'] ?? null
+                'content' => $content,
+                'usage' => $result['data']['usage'] ?? null,
             ];
-
         } catch (\Exception $e) {
             return null;
         }
@@ -447,66 +405,23 @@ class MelodyGenerationService
     private function callAIAudioRecognition(string $audioFilePath): ?array
     {
         try {
-            // 获取AI通道配置
-            $channels = \app\models\AIChannel::all();
-            $channels = array_filter($channels, function($ch) {
-                return ($ch['status'] ?? '') === 'enabled';
-            });
-            
-            if (empty($channels)) {
-                return null;
-            }
-            
-            $channel = $channels[0];
-            $baseUrl = $channel['base_url'] ?? '';
-            $apiKey = $channel['api_key'] ?? '';
-            
-            if (empty($baseUrl) || empty($apiKey)) {
-                return null;
-            }
-            
-            // 将音频文件转换为base64
-            $audioData = file_get_contents($audioFilePath);
-            $audioBase64 = base64_encode($audioData);
-            $mimeType = mime_content_type($audioFilePath) ?: 'audio/mpeg';
-            
-            // 调用OpenAI Whisper API进行音频转文本，然后使用LLM转换为MIDI
-            // 注意：这里需要Whisper API支持，或者使用其他音频识别服务
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, rtrim($baseUrl, '/') . '/v1/audio/transcriptions');
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_POST, true);
-            
-            $postData = [
-                'file' => new \CURLFile($audioFilePath, $mimeType),
+            $transcriptionResult = OpenAIChannelClient::transcribeAudio($audioFilePath, [
                 'model' => 'whisper-1',
-                'response_format' => 'json'
-            ];
-            
-            curl_setopt($ch, CURLOPT_POSTFIELDS, $postData);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                'Authorization: Bearer ' . $apiKey
+                'response_format' => 'json',
+                'timeout' => 120,
             ]);
-            curl_setopt($ch, CURLOPT_TIMEOUT, 120);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-            
-            $response = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $error = curl_error($ch);
-            curl_close($ch);
-            
-            if ($error || $httpCode !== 200) {
+
+            if (($transcriptionResult['code'] ?? null) !== 0) {
+                error_log('AI音频识别失败: ' . ($transcriptionResult['message'] ?? 'AI 请求失败'));
                 return null;
             }
-            
-            $data = json_decode($response, true);
-            if (!$data || !isset($data['text'])) {
+
+            $transcription = trim((string)($transcriptionResult['data']['text'] ?? ''));
+            if ($transcription === '') {
                 return null;
             }
-            
+
             // 使用LLM将文本描述转换为MIDI数据
-            $transcription = $data['text'];
             $midiPrompt = "请将以下哼唱描述转换为MIDI音符序列（JSON格式）：\n{$transcription}\n\n返回格式：{\"notes\": [{\"pitch\": \"C4\", \"start_time\": 0, \"duration\": 0.5, \"velocity\": 80}], \"tempo\": 120, \"time_signature\": \"4/4\"}";
             
             $llmResult = $this->callLLM($midiPrompt);

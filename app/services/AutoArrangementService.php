@@ -2,6 +2,7 @@
 
 namespace app\services;
 
+use app\services\Ai\OpenAIChannelClient;
 use app\services\StandardExceptionHandler;
 
 /**
@@ -198,70 +199,28 @@ class AutoArrangementService
     private function callLLM(string $prompt): ?array
     {
         try {
-            $channels = \app\models\AIChannel::all();
-            $channels = array_filter($channels, function($ch) {
-                return ($ch['status'] ?? '') === 'enabled';
-            });
-
-            if (empty($channels)) {
-                return null;
-            }
-
-            $channel = $channels[0];
-            $baseUrl = $channel['base_url'] ?? '';
-            $apiKey = $channel['api_key'] ?? '';
-
-            if (empty($baseUrl) || empty($apiKey)) {
-                return null;
-            }
-
-            $model = 'gpt-3.5-turbo';
-            $modelsText = $channel['models_text'] ?? '';
-            if ($modelsText) {
-                $models = array_filter(array_map('trim', explode("\n", $modelsText)));
-                $model = $models[0] ?? 'gpt-3.5-turbo';
-            }
-
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, rtrim($baseUrl, '/') . '/v1/chat/completions');
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $apiKey
-            ]);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
-                'model' => $model,
-                'messages' => [
-                    ['role' => 'user', 'content' => $prompt]
-                ],
-                'max_tokens' => 2000,
+            $result = OpenAIChannelClient::chat($prompt, [
                 'temperature' => 0.7,
-            ]));
-            curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+                'max_tokens' => 2000,
+                'timeout' => 60,
+            ]);
 
-            $response = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $error = curl_error($ch);
-            curl_close($ch);
-
-            if ($error || $httpCode !== 200) {
+            if (($result['code'] ?? null) !== 0) {
+                error_log('AutoArrangementService::callLLM failed: ' . ($result['message'] ?? 'AI 请求失败'));
                 return null;
             }
 
-            $data = json_decode($response, true);
-            if (!$data || !isset($data['choices'][0]['message']['content'])) {
+            $content = $result['data']['content'] ?? null;
+            if (!is_string($content) || $content === '') {
+                error_log('AutoArrangementService::callLLM failed: empty AI content');
                 return null;
             }
 
             return [
                 'success' => true,
-                'content' => $data['choices'][0]['message']['content'],
-                'usage' => $data['usage'] ?? null
+                'content' => $content,
+                'usage' => $result['data']['usage'] ?? null,
             ];
-
         } catch (\Exception $e) {
             return null;
         }

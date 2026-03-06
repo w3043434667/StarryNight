@@ -250,7 +250,7 @@ class FrontendMapper
     }
 
     /**
-     * 解析JS路径
+     * 解析JS路径 (现在只从静态资源目录查找)
      *
      * @param string $themeType 主题类型
      * @param string $jsFile JS文件名
@@ -264,27 +264,13 @@ class FrontendMapper
             return $this->assetCache[$cacheKey];
         }
 
-        // 优先从静态资源目录查找（已分离的JS文件）
+        // 从静态资源目录查找
         $projectRoot = realpath(__DIR__ . '/../../') ?: (__DIR__ . '/../../');
         $staticJsPath = $projectRoot . '/public/static/frontend/web/js/' . $jsFile;
         if (file_exists($staticJsPath)) {
             $url = '/static/frontend/web/js/' . $jsFile;
             $this->assetCache[$cacheKey] = $url;
             return $url;
-        }
-
-        // 回退到主题包内查找（向后兼容）
-        $activeTheme = $this->themeManager->getActiveThemeId();
-        $inheritanceChain = $this->themeManager->getThemeInheritanceChain($themeType, $activeTheme);
-
-        foreach ($inheritanceChain as $themeName) {
-            $jsPath = $this->themeManager->getThemeDir($themeType) . '/' . $themeName . '/assets/js/' . $jsFile;
-
-            if (file_exists($jsPath)) {
-                $url = '/public/' . $themeType . '/' . $themeName . '/assets/js/' . $jsFile;
-                $this->assetCache[$cacheKey] = $url;
-                return $url;
-            }
         }
 
         return null;
@@ -547,7 +533,7 @@ class FrontendMapper
     }
 
     /**
-     * 获取所有JS文件
+     * 获取所有JS文件 (现在只从静态资源目录查找)
      *
      * @param string $themeType 主题类型
      * @return array<int, string>
@@ -556,7 +542,7 @@ class FrontendMapper
     {
         $jsFiles = [];
 
-        // 优先从静态资源目录查找（已分离的JS文件）
+        // 从静态资源目录查找JS文件
         $projectRoot = realpath(__DIR__ . '/../../') ?: (__DIR__ . '/../../');
         $staticJsDir = $projectRoot . '/public/static/frontend/web/js';
         if (is_dir($staticJsDir)) {
@@ -564,36 +550,10 @@ class FrontendMapper
             if ($files !== false) {
                 foreach ($files as $file) {
                     $relativePath = str_replace($staticJsDir, '', $file);
-                    $url = '/static/frontend/web/js' . str_replace('\\', '/', $relativePath);
+                    // 统一路径分隔符为 URL 友好的形式
+                    $relativePath = str_replace('\\', '/', $relativePath);
+                    $url = '/static/frontend/web/js' . $relativePath;
                     $jsFiles[] = $url;
-                }
-            }
-        }
-
-        // 回退到主题包内查找（向后兼容）
-        $activeTheme = $this->themeManager->getActiveThemeId();
-        $inheritanceChain = $this->themeManager->getThemeInheritanceChain($themeType, $activeTheme);
-
-        foreach ($inheritanceChain as $themeName) {
-            $themeDir = $this->themeManager->getThemeDir($themeType) . '/' . $themeName;
-            $jsDirs = [
-                $themeDir . '/assets/js',
-                $themeDir . '/static/js'
-            ];
-
-            foreach ($jsDirs as $dir) {
-                if (is_dir($dir)) {
-                    $files = glob($dir . '/**/*.js');
-                    if ($files !== false) {
-                        foreach ($files as $file) {
-                            $relativePath = str_replace($themeDir, '', $file);
-                            $url = '/public/' . $themeType . '/' . $themeName . str_replace('\\', '/', $relativePath);
-                            // 避免重复添加已在静态资源目录中的文件
-                            if (!in_array($url, $jsFiles)) {
-                            $jsFiles[] = $url;
-                            }
-                        }
-                    }
                 }
             }
         }

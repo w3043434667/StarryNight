@@ -1,0 +1,470 @@
+/**
+ * 星夜阁社区 - 发布/编辑帖子页样式
+ * Community Post Create/Edit Page Styles
+ */
+
+/* 页面基础 */
+.page-community-create {
+    padding-bottom: 60px;
+}
+
+.header-nav {
+    display: flex;
+    align-items: center;
+}
+
+.back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-secondary);
+    text-decoration: none;
+    font-size: 0.9rem;
+    transition: color 0.2s;
+}
+
+.back-link:hover {
+    color: #5eead4;
+}
+
+.header-title h1 {
+    font-size: 1.3rem;
+    margin: 0;
+}
+
+.create-hero-shell {
+    padding: 8px 0 22px;
+    background:
+        radial-gradient(circle at top left, rgba(94, 234, 212, 0.14), transparent 30%),
+        radial-gradient(circle at top right, rgba(59, 130, 246, 0.16), transparent 34%);
+}
+
+.create-hero-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(220px, 0.8fr);
+    gap: 22px;
+    align-items: center;
+    padding: 24px 28px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 24px;
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.84), rgba(30, 41, 59, 0.72));
+    box-shadow: 0 20px 60px rgba(2, 6, 23, 0.28);
+    backdrop-filter: blur(18px);
+    margin-bottom: 18px;
+}
+
+.create-hero-badge {
+    display: inline-block;
+    font-size: 0.75rem;
+    color: #5eead4;
+    background: rgba(94, 234, 212, 0.12);
+    border: 1px solid rgba(94, 234, 212, 0.28);
+    border-radius: 999px;
+    padding: 4px 10px;
+    margin-bottom: 10px;
+}
+
+.create-hero-copy h2 {
+    margin: 0 0 8px;
+    font-size: 1.5rem;
+    line-height: 1.35;
+}
+
+.create-hero-copy p {
+    margin: 0;
+    color: var(--text-secondary);
+    line-height: 1.7;
+}
+
+.create-hero-stats {
+    display: grid;
+    gap: 8px;
+}
+
+.create-stat-item {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.45);
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.create-stat-item strong {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(94, 234, 212, 0.18);
+    color: #5eead4;
+    font-size: 0.85rem;
+}
+
+.create-stat-item span {
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.create-form-container {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 24px;
+}
+
+.main-editor {
+    min-width: 0;
+}
+
+.sidebar-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    position: sticky;
+    top: 80px;
+}
+
+/* 表单样式 */
+.form-section {
+    margin-bottom: 24px;
+}
+
+.form-label {
+    display: block;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+    font-size: 0.95rem;
+}
+
+.required {
+    color: #ef4444;
+}
+
+.input-hint {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-top: 6px;
+}
+
+/* 类型选择器 */
+.type-selector {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.type-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    background: rgba(255,255,255,0.05);
+    border: 2px solid transparent;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.type-option input {
+    display: none;
+}
+
+.type-option:hover {
+    background: rgba(255,255,255,0.08);
+}
+
+.type-option.active {
+    border-color: #5eead4;
+    background: rgba(94, 234, 212, 0.1);
+}
+
+.type-icon {
+    font-size: 1.2rem;
+}
+
+.type-name {
+    font-size: 0.9rem;
+    color: var(--text-primary);
+}
+
+/* 输入框 */
+.form-input {
+    width: 100%;
+    padding: 12px 16px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    color: var(--text-primary);
+    font-size: 1rem;
+    transition: border-color 0.2s;
+}
+
+.form-input:focus {
+    outline: none;
+    border-color: rgba(94, 234, 212, 0.5);
+}
+
+/* 编辑器 */
+.editor-container {
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(2, 6, 23, 0.2);
+}
+
+.editor-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    flex-wrap: wrap;
+}
+
+.toolbar-group {
+    display: flex;
+    gap: 4px;
+}
+
+.toolbar-divider {
+    width: 1px;
+    height: 24px;
+    background: rgba(255,255,255,0.1);
+    margin: 0 4px;
+}
+
+.toolbar-btn {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.toolbar-btn:hover {
+    background: rgba(255,255,255,0.1);
+    color: var(--text-primary);
+}
+
+.editor-textarea {
+    width: 100%;
+    padding: 16px;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    line-height: 1.6;
+    resize: vertical;
+    font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
+}
+
+.editor-textarea:focus {
+    outline: none;
+}
+
+.editor-textarea::placeholder {
+    color: var(--text-secondary);
+}
+
+/* 设置卡片 */
+.settings-card {
+    padding: 20px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(15, 23, 42, 0.52);
+    box-shadow: 0 10px 30px rgba(2, 6, 23, 0.16);
+}
+
+.settings-card .card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.settings-card .card-header h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+/* 标签输入 */
+.tags-input-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    min-height: 44px;
+}
+
+.tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    background: rgba(94, 234, 212, 0.2);
+    border-radius: 16px;
+    font-size: 0.85rem;
+    color: #5eead4;
+}
+
+.tag-chip button {
+    background: none;
+    border: none;
+    color: #5eead4;
+    cursor: pointer;
+    font-size: 1rem;
+    padding: 0;
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tag-input {
+    flex: 1;
+    min-width: 80px;
+    padding: 4px 8px;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+}
+
+.tag-input:focus {
+    outline: none;
+}
+
+.popular-tags-section {
+    margin-top: 12px;
+}
+
+.section-label {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+    display: block;
+}
+
+.popular-tags-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.popular-tag {
+    padding: 4px 10px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.popular-tag:hover {
+    background: rgba(94, 234, 212, 0.1);
+    border-color: rgba(94, 234, 212, 0.3);
+    color: #5eead4;
+}
+
+/* 设置项 */
+.setting-item {
+    margin-bottom: 12px;
+}
+
+.setting-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+.setting-checkbox input {
+    width: 18px;
+    height: 18px;
+    accent-color: #5eead4;
+}
+
+.checkbox-text {
+    color: var(--text-primary);
+    font-size: 0.9rem;
+}
+
+.setting-hint {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-left: 26px;
+}
+
+/* 帮助列表 */
+.help-list {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.help-list li {
+    margin-bottom: 8px;
+    line-height: 1.5;
+}
+
+/* 表单操作 */
+.form-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.btn-block {
+    width: 100%;
+    justify-content: center;
+}
+
+/* 响应式 */
+@media (max-width: 992px) {
+    .create-hero-card {
+        grid-template-columns: 1fr;
+        padding: 20px;
+    }
+
+    .create-form-container {
+        grid-template-columns: 1fr;
+    }
+
+    .sidebar-settings {
+        position: static;
+    }
+
+    .type-selector {
+        justify-content: center;
+    }
+}
+
+@media (max-width: 576px) {
+    .type-option {
+        flex: 1;
+        min-width: calc(50% - 6px);
+        justify-content: center;
+    }
+
+    .editor-toolbar {
+        justify-content: center;
+    }
+}
